@@ -3,6 +3,7 @@
 // All data is a flat map of records, { [id]: { id, type, updatedAt, ... } }:
 //   task   one-off or repeating      list   a coloured group of tasks
 //   habit  something to keep up      note   the note for one day
+//   area   one of the six focus areas and its goals (see areas.js for what is logged in each)
 //   tick   "this repeating task or habit was done / skipped on this date"
 // Two devices merge record by record and the newest edit wins. Deleted records
 // stay behind as small markers so that another device cannot bring them back.
@@ -36,23 +37,53 @@ export const REPEATS = { '': 'Never', daily: 'Every day', weekdays: 'Every weekd
 const str = (v, max = 20000) => typeof v === 'string' ? v.slice(0, max) : '';
 const colour = v => Number.isInteger(v) && v >= 0 && v < 7 ? v : 0;
 
+const num = (v, max) => Number.isFinite(v) ? Math.min(Math.max(v, 0), max) : 0;
+const week = v => Array.isArray(v) ? v.filter(d => Number.isInteger(d) && d >= 0 && d < 7) : [0, 1, 2, 3, 4, 5, 6];
+const exercises = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object').slice(0, 40).map(x => {
+  const sets = Math.round(num(x.sets, 20)) || 1;
+  return { name: str(x.name, 100), sets, reps: Math.round(num(x.reps, 999)) || 1, kg: num(x.kg, 2000), done: Math.min(Math.round(num(x.done, 20)), sets) };
+});
+
 // Makes a record from a file or the network safe to use; null if it is not one.
 // Unknown fields and types are kept, so an older copy of the app never drops newer data.
 export function clean(r) {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !r.id || r.id === '__proto__' || !Number.isFinite(r.updatedAt)) return null;
   if (r.deleted) return { id: r.id, updatedAt: r.updatedAt, deleted: true };
   if (r.type === 'task') return { ...r, title: str(r.title, 500), notes: str(r.notes), date: isDate(r.date) ? r.date : '', time: isTime(r.time) ? r.time : '', list: str(r.list, 100), important: !!r.important, done: !!r.done, repeat: isDate(r.date) && Object.hasOwn(REPEATS, r.repeat) ? r.repeat : '', created: Number(r.created) || 0 };
-  if (r.type === 'habit') return { ...r, name: str(r.name, 200), color: colour(r.color), start: isDate(r.start) ? r.start : '2020-01-01', days: Array.isArray(r.days) ? r.days.filter(d => Number.isInteger(d) && d >= 0 && d < 7) : [0, 1, 2, 3, 4, 5, 6], created: Number(r.created) || 0 };
+  if (r.type === 'habit') return { ...r, name: str(r.name, 200), color: colour(r.color), start: isDate(r.start) ? r.start : '2020-01-01', days: week(r.days), created: Number(r.created) || 0 };
   if (r.type === 'list') return { ...r, name: str(r.name, 100), color: colour(r.color) };
   if (r.type === 'note') return { ...r, text: str(r.text, 100000) };
   if (r.type === 'tick') return { ...r, value: str(r.value, 10) };
+  if (r.type === 'area') return { ...r, name: str(r.name, 60), color: colour(r.color), on: r.on !== false, days: week(r.days), goal: num(r.goal, 200000), order: num(r.order, 99), unit: r.unit === 'lb' ? 'lb' : 'kg' };
+  if (r.type === 'steps' || r.type === 'water') return { ...r, value: Math.round(num(r.value, 200000)) };
+  if (r.type === 'meal') return { ...r, text: str(r.text, 300) };
+  if (r.type === 'focus') return { ...r, date: isDate(r.date) ? r.date : '', mins: Math.round(num(r.mins, 1440)) };
+  if (r.type === 'gym' || r.type === 'plan') return { ...r, name: str(r.name, 60), exercises: exercises(r.exercises) };
+  if (r.type === 'fun') return { ...r, text: str(r.text, 300), done: !!r.done, mood: str(r.mood, 10) };
+  if (r.type === 'ideas') return { ...r, items: (Array.isArray(r.items) ? r.items : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.slice(0, 300)).slice(0, 200) };
   return r;
 }
+
+const EVERY = [0, 1, 2, 3, 4, 5, 6];
+const DEFAULT_AREAS = [
+  ['gym', 'Gym', 6, 0, EVERY], ['steps', 'Steps', 4, 8000, EVERY], ['food', 'Food', 2, 8, EVERY],
+  ['work', 'Work', 5, 90, [1, 2, 3, 4, 5]], ['personal', 'Personal', 0, 0, EVERY], ['enjoy', 'Enjoyment', 1, 0, EVERY],
+];
+// A plain three-day starter plan. Weights are left at 0 for you to fill in.
+const DEFAULT_PLAN = {
+  1: ['Push', [['Bench press', 3, 8], ['Shoulder press', 3, 10], ['Triceps pushdown', 3, 12]]],
+  3: ['Pull', [['Lat pulldown', 3, 10], ['Seated row', 3, 10], ['Biceps curl', 3, 12]]],
+  5: ['Legs', [['Squat', 3, 8], ['Romanian deadlift', 3, 10], ['Calf raise', 3, 15]]],
+};
+const DEFAULT_IDEAS = ['Watch a film', 'Call a friend', 'Cook something new', 'Walk somewhere new', 'Read a novel for an hour', 'Listen to a whole album', 'Play a game', 'Coffee somewhere nice', 'Do nothing, on purpose'];
 
 export const DEFAULT_LISTS = [['personal', 'Personal', 4], ['work', 'Work', 0], ['health', 'Health', 2]];
 export function initialState() {
   const s = {};
   for (const [k, name, color] of DEFAULT_LISTS) s['list:' + k] = { id: 'list:' + k, type: 'list', name, color, updatedAt: 1 };
+  DEFAULT_AREAS.forEach(([k, name, color, goal, days], order) => { s['area:' + k] = { id: 'area:' + k, type: 'area', name, color, goal, days: [...days], order, on: true, unit: 'kg', updatedAt: 1 }; });
+  for (const d of EVERY) { const [name, ex] = DEFAULT_PLAN[d] || ['', []]; s['plan:' + d] = { id: 'plan:' + d, type: 'plan', name, exercises: ex.map(([n, sets, reps]) => ({ name: n, sets, reps, kg: 0, done: 0 })), updatedAt: 1 }; }
+  s.ideas = { id: 'ideas', type: 'ideas', items: [...DEFAULT_IDEAS], updatedAt: 1 };
   return s;
 }
 

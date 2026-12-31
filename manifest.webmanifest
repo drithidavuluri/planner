@@ -1,7 +1,7 @@
 {
   "name": "Planner",
   "short_name": "Planner",
-  "description": "A personal planner for days, weeks, months, tasks and habits.",
+  "description": "A personal planner for gym, steps, food, work, personal life and enjoyment.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

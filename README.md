@@ -1,6 +1,6 @@
 # Planner
 
-A personal planner for laptop and phone: days, weeks, months, tasks, habits and daily notes. It is a plain website with no build step and no server, so GitHub can host it for free. It installs like an app and works offline.
+A personal planner for laptop and phone, built around six areas: gym, steps, food, work, personal and enjoyment. It is a plain website with no build step and no server, so GitHub can host it for free. It installs like an app and works offline.
 
 ## How it is stored
 
@@ -56,6 +56,21 @@ Open the planner, go to **Settings**, enter `YOUR-USERNAME/planner-data` and the
 
 ## Using it
 
+The Day page has a wheel with one slice per area. Slices fill as you go, and tapping one jumps to its card.
+
+- **Gym**: a workout for each weekday. Tap a circle when a set is done, and use - and + for the weight. It remembers what you lifted last time.
+- **Steps**: type your total or tap to add. Websites cannot read your phone's step counter, so this is by hand.
+- **Food**: what you ate, and glasses of water.
+- **Work**: tasks in the Work list, and a focus timer.
+- **Personal**: every task that is not in the Work list.
+- **Enjoyment**: one thing just for you. "Surprise me" picks from your own ideas.
+
+### Make it yours
+
+The sliders button on each card changes its name, colour, days and goal. For Gym it opens your weekly plan, and for Enjoyment your list of ideas. In Settings you can turn areas off and reorder them.
+
+### Adding tasks
+
 Type naturally when adding a task and the fields fill themselves in:
 
 - `Gym tomorrow 6pm #health`
@@ -64,7 +79,7 @@ Type naturally when adding a task and the fields fill themselves in:
 
 On a laptop, drag tasks between days in Week and Month. On a phone, tap a task and change its date.
 
-Keys: `n` new task, `d` `w` `m` `k` `h` for Day, Week, Month, Tasks and Habits, `t` today, `/` search, arrows for previous and next.
+Keys: `n` new task, `d` `w` `m` `k` `p` for Day, Week, Month, Tasks and Progress, `t` today, `/` search, arrows for previous and next.
 
 ## Good to know
 
@@ -80,10 +95,12 @@ npm start
 npm test
 ```
 
-`npm start` serves it at http://localhost:4173. `npm test` checks dates, repeats, merging and sync. There is nothing to install beyond Node and Python 3.
+`npm start` serves it at http://localhost:4173. `npm test` checks dates, repeats, areas, merging and sync. There is nothing to install beyond Node and Python 3.
 
 - `js/core.js`: dates, repeats, quick add, merging
+- `js/areas.js`: what each area records and how its progress is worked out
 - `js/sync.js`: GitHub sync
-- `js/app.js`: screens and actions
+- `js/cards.js`: the area cards, wheel and Progress page
+- `js/app.js`: the other screens, and all actions
 - `styles.css`: the look; the seven weekday colours are at the top
 - `sw.js`: offline support; add new files to its list
