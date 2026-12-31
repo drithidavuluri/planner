@@ -56,7 +56,9 @@ Open the planner, go to **Settings**, enter `YOUR-USERNAME/planner-data` and the
 
 ## Using it
 
-The Day page has a wheel with one slice per area. Slices fill as you go, and tapping one jumps to its card.
+The Day page has one tile per area. Each tile has its own pastel colour and a picture that shows your progress: the dumbbell gains plates, the sneaker walks to the flag, the bowl fills, the laptop's chart grows, the bag fills up and the camera prints a photo of your fun moment.
+
+Tap a picture (or the button under it) to do the next small thing, such as one set, 500 steps or a glass of water. Tap anywhere else on the tile to open everything for that area; tap outside, press Escape or go back to close it. On a phone, swipe the top of the page to change day.
 
 - **Gym**: a workout for each weekday. Tap a circle when a set is done, and use - and + for the weight. It remembers what you lifted last time.
 - **Steps**: type your total or tap to add. Websites cannot read your phone's step counter, so this is by hand.
@@ -67,7 +69,7 @@ The Day page has a wheel with one slice per area. Slices fill as you go, and tap
 
 ### Make it yours
 
-The sliders button on each card changes its name, colour, days and goal. For Gym it opens your weekly plan, and for Enjoyment your list of ideas. In Settings you can turn areas off and reorder them.
+The sliders button in each pop-up changes its name, colour, days and goal. For Gym it opens your weekly plan, and for Enjoyment your list of ideas. In Settings you can turn areas off and reorder them. Light or dark theme is chosen separately on each device.
 
 ### Adding tasks
 
@@ -100,7 +102,8 @@ npm test
 - `js/core.js`: dates, repeats, quick add, merging
 - `js/areas.js`: what each area records and how its progress is worked out
 - `js/sync.js`: GitHub sync
-- `js/cards.js`: the area cards, wheel and Progress page
+- `js/cards.js`: the area tiles, pop-ups and Progress page
+- `js/pictures.js`: the six pictures
 - `js/app.js`: the other screens, and all actions
-- `styles.css`: the look; the seven weekday colours are at the top
+- `styles.css`: the look; the seven pastel families are at the top
 - `sw.js`: offline support; add new files to its list

@@ -3,12 +3,14 @@
 //   gym:DATE    the workout for a day     plan:0..6      the usual workout for each weekday
 //   steps:DATE  water:DATE                meal:DATE:lunch
 //   focus:ID    one finished focus session                fun:DATE   the enjoyable thing for a day
+//   vibe:DATE  how the day feels
 // Work and Personal are made of ordinary tasks: Work is the Work list, Personal is everything else.
 import { all, dow, addDays, tasksOn, isDone } from './core.js';
 
 export const KEYS = ['gym', 'steps', 'food', 'work', 'personal', 'enjoy'];
 export const MEALS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snacks: 'Snacks' };
 export const MOODS = { ok: 'It was OK', good: 'Good', great: 'Loved it' };
+export const VIBES = { soft: 'Soft', focused: 'Locked in', glowing: 'Glowing', tired: 'Low battery', chaotic: 'Chaotic' };
 export const WORK = 'list:work', PERSONAL = 'list:personal';
 
 const live = (state, id) => { const r = state[id]; return r && !r.deleted ? r : null; };
@@ -19,6 +21,7 @@ export const keyOf = a => a.id.slice(5);
 export const value = (state, kind, date) => live(state, `${kind}:${date}`)?.value || 0;
 export const meal = (state, date, m) => live(state, `meal:${date}:${m}`)?.text || '';
 export const fun = (state, date) => live(state, 'fun:' + date);
+export const vibe = (state, date) => { const v = live(state, 'vibe:' + date)?.value; return Object.hasOwn(VIBES, v ?? '') ? v : ''; };
 export const plan = (state, day) => live(state, 'plan:' + day) || { name: '', exercises: [] };
 export const focusMins = (state, date) => all(state, 'focus').reduce((n, f) => n + (f.date === date ? f.mins : 0), 0);
 

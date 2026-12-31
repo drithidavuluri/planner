@@ -1,7 +1,6 @@
-"""Draws the app icons: seven weekday stripes and a tick. Run: python3 tools/make_icons.py"""
+"""Draws the app icons: a white circle with a tick. Run: python3 tools/make_icons.py"""
 import struct, zlib, math, pathlib
-STRIPES = [(255,201,60),(255,143,171),(116,212,134),(255,155,84),(110,198,255),(195,166,255),(255,122,107)]
-INK, WHITE = (24,24,27), (255,255,255)
+BASE, INK, WHITE = (218,205,248), (92,67,150), (255,255,255)
 def seg(px, py, a, b):
     dx, dy = b[0]-a[0], b[1]-a[1]
     t = max(0, min(1, ((px-a[0])*dx+(py-a[1])*dy)/(dx*dx+dy*dy)))
@@ -14,10 +13,9 @@ def draw(n):
         row = bytearray([0])
         for x in range(n):
             u, v = (x+.5)/n, (y+.5)/n
-            col = STRIPES[min(6, int(u*7))]
-            col = mix(col, INK, (.31-math.hypot(u-.5, v-.5))*n+.5)
+            col = mix(BASE, WHITE, (.31-math.hypot(u-.5, v-.5))*n+.5)
             d = min(seg(u, v, (.375,.51), (.465,.6)), seg(u, v, (.465,.6), (.635,.41)))
-            row += bytes(mix(col, WHITE, (.036-d)*n+.5))
+            row += bytes(mix(col, INK, (.026-d)*n+.5))
         rows.append(bytes(row))
     chunk = lambda t, d: struct.pack('>I', len(d))+t+d+struct.pack('>I', zlib.crc32(t+d))
     return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR', struct.pack('>IIBBBBB', n, n, 8, 2, 0, 0, 0))+chunk(b'IDAT', zlib.compress(b''.join(rows), 9))+chunk(b'IEND', b'')

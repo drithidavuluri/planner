@@ -56,6 +56,7 @@ export function clean(r) {
   if (r.type === 'tick') return { ...r, value: str(r.value, 10) };
   if (r.type === 'area') return { ...r, name: str(r.name, 60), color: colour(r.color), on: r.on !== false, days: week(r.days), goal: num(r.goal, 200000), order: num(r.order, 99), unit: r.unit === 'lb' ? 'lb' : 'kg' };
   if (r.type === 'steps' || r.type === 'water') return { ...r, value: Math.round(num(r.value, 200000)) };
+  if (r.type === 'vibe') return { ...r, value: str(r.value, 20) };
   if (r.type === 'meal') return { ...r, text: str(r.text, 300) };
   if (r.type === 'focus') return { ...r, date: isDate(r.date) ? r.date : '', mins: Math.round(num(r.mins, 1440)) };
   if (r.type === 'gym' || r.type === 'plan') return { ...r, name: str(r.name, 60), exercises: exercises(r.exercises) };

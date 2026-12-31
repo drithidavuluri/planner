@@ -1,6 +1,7 @@
-// The six area cards, the day wheel and the Progress page. Returns HTML only; actions live in app.js.
+// The area tiles, their pop-up sheets and the Progress page. Returns HTML only; actions live in app.js.
 import * as c from './core.js';
 import * as a from './areas.js';
+import { PIC } from './pictures.js';
 import { esc, icon, I, fmt, time, plural } from './ui.js';
 
 export const AI = {
@@ -16,24 +17,16 @@ export const thousands = n => Math.round(n).toLocaleString();
 export const hours = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 const pct = p => (p ?? 0).toFixed(4);
 
-/* ---------- wheel: one slice per area, filling outwards ---------- */
-export function wheel(state, date) {
-  const list = a.areas(state), n = list.length, s = a.score(state, date), R = 100;
-  if (!n) return '';
-  const at = (r, t) => `${(r * Math.sin(t)).toFixed(2)} ${(-r * Math.cos(t)).toFixed(2)}`;
-  const slice = (i, r) => { if (n === 1) return `M0 ${-r}A${r} ${r} 0 1 1 0 ${r}A${r} ${r} 0 1 1 0 ${-r}Z`; const t = Math.PI * 2 / n, x = i * t, y = x + t; return `M0 0L${at(r, x)}A${r} ${r} 0 ${t > Math.PI ? 1 : 0} 1 ${at(r, y)}Z`; };
-  return `<svg class="wheel ${s.total && s.done === s.total ? 'full' : ''}" viewBox="-106 -106 212 212" role="group" aria-label="${s.done} of ${s.total} areas complete"><circle class="disc" r="106"/>
-    ${list.map((x, i) => { const k = a.keyOf(x), p = a.progress(state, k, date), [ix, iy] = at(74, (i + .5) * Math.PI * 2 / n).split(' ');
-      return `<a href="#" data-act="jump" data-key="${k}" class="c${x.color} ${p === null ? 'rest' : ''}" aria-label="${esc(x.name)}, ${p === null ? 'nothing due' : Math.round(p * 100) + '%'}"><title>${esc(x.name)}: ${p === null ? 'nothing due' : Math.round(p * 100) + '%'}</title>
-        <path class="base" d="${slice(i, R)}"/><path class="fill" d="${slice(i, R)}" data-p="${pct(p)}" data-pk="w-${k}" data-from=".3"/>
-        <g transform="translate(${ix} ${iy})" class="${p > .72 ? 'on' : ''}"><g transform="translate(-13 -13) scale(1.08)">${AI[k].replace(/<svg[^>]*>|<\/svg>/g, '')}</g></g></a>`; }).join('')}
-    <circle class="hub" r="34"/><text y="-1">${s.done}/${s.total}</text><text class="sub" y="15">done</text></svg>`;
+const VIBES = Object.entries(a.VIBES);
+export const vibes = (state, date) => `<div class="chips">${VIBES.map(([k, l]) => `<button data-act="vibe" data-n="${k}" data-k="v${k}" aria-pressed="${a.vibe(state, date) === k}">${l}</button>`).join('')}</div>`;
+// Four weeks as dots: the fuller the day, the bigger the dot.
+function month(state, now) {
+  const days = Array.from({ length: 28 }, (_, i) => c.addDays(now, i - 27));
+  return `<div class="head"><h2>Last four weeks</h2></div><div class="dotmonth">${days.map(d => { const v = a.score(state, d).value, vb = a.VIBES[a.vibe(state, d)], t = `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${Math.round(v * 100)}% done${vb ? `, ${vb}` : ''}`;
+    return `<a href="#day/${d}" title="${t}" aria-label="${t}"><span><i data-p="${v.toFixed(4)}" data-pk="m${d}"></i></span><small>${+d.slice(8)}</small></a>`; }).join('')}</div>`;
 }
 
 /* ---------- cards ---------- */
-const card = (state, x, date, status, inner) => { const k = a.keyOf(x), p = a.progress(state, k, date);
-  return `<section class="area c${x.color} k-${k}" id="a-${k}" tabindex="-1" aria-label="${esc(x.name)}"><header data-p="${pct(p)}" data-pk="c-${k}"><h2>${AI[k]}${esc(x.name)}</h2><span>${status}</span><button data-act="area" data-key="${k}" aria-label="Change ${esc(x.name)}">${I.settings}</button></header><div class="in">${inner}</div></section>`; };
-
 const body = {
   gym(state, x, date, ctx) {
     const w = a.workout(state, date), sets = w.exercises.reduce((n, e) => n + e.sets, 0), done = w.exercises.reduce((n, e) => n + e.done, 0);
@@ -57,14 +50,14 @@ const body = {
   food(state, x, date, ctx) {
     const w = a.value(state, 'water', date), n = Math.min(20, Math.max(1, x.goal)), meals = Object.keys(a.MEALS).filter(m => m !== 'snacks' && a.meal(state, date, m)).length;
     const seen = [...new Set(c.all(state, 'meal').sort((p, q) => q.updatedAt - p.updatedAt).map(m => m.text).filter(Boolean))].slice(0, 30);
-    return [`${meals} of 3 meals, ${w} of ${n} water`, `${Object.entries(a.MEALS).map(([m, l]) => `<label class="meal"><span>${l}</span><input id="meal-${m}" data-meal="${m}" data-live list="mealsseen" maxlength="300" autocomplete="off" placeholder="${m === 'snacks' ? 'Anything in between' : 'What did you have?'}" value="${esc(a.meal(state, date, m))}"></label>`).join('')}<datalist id="mealsseen">${seen.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+    return [meals === 3 ? `${w} of ${n} water` : `${meals} of 3 meals`, `${Object.entries(a.MEALS).map(([m, l]) => `<label class="meal"><span>${l}</span><input id="meal-${m}" data-meal="${m}" data-live list="mealsseen" maxlength="300" autocomplete="off" placeholder="${m === 'snacks' ? 'Anything in between' : 'What did you have?'}" value="${esc(a.meal(state, date, m))}"></label>`).join('')}<datalist id="mealsseen">${seen.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
       <p class="sublabel">Water</p><div class="glasses">${Array.from({ length: n }, (_, i) => `<button data-act="water" data-n="${i + 1}" data-k="g${i}" aria-pressed="${i < w}" aria-label="Water, glass ${i + 1}"><svg viewBox="0 0 24 28" aria-hidden="true"><path class="wet" d="M5.3 9h13.4L17.5 25h-11z"/><path d="M4 2h16l-2.5 23.5h-11z"/></svg></button>`).join('')}</div>`];
   },
   work(state, x, date, ctx) {
     const m = a.focusMins(state, date), ts = a.tasksIn(state, 'work', date), done = ts.filter(t => c.isDone(state, t, date)).length;
     const status = ts.length ? `${done} of ${ts.length} done` : m ? `${hours(m)} focused` : a.progress(state, 'work', date) === null ? 'Day off' : 'Nothing yet';
     return [status, `${ts.length ? ctx.taskList(ts, date) : ''}${addForm('work', 'Add a work task')}
-      ${date === ctx.now ? `<div class="focus ${ctx.timer ? 'running' : ''}"><div><b id="clock">${ctx.timer ? ctx.clock() : 'Focus'}</b><small>${m ? `${hours(m)} today` : 'No sessions yet today'}${x.goal ? `, goal ${hours(x.goal)}` : ''}</small></div>${ctx.timer ? '<button class="btn" data-act="stopfocus">Stop</button>' : `<div class="chips">${[15, 25, 50].map(n => `<button data-act="startfocus" data-n="${n}">${n} min</button>`).join('')}</div>`}</div>` : m ? `<p class="sublabel">${hours(m)} of focus time</p>` : ''}`];
+      ${date === ctx.now ? `<div class="focus ${ctx.timer ? 'running' : ''}"><div><b class="clock">${ctx.timer ? ctx.clock() : 'Focus'}</b><small>${m ? `${hours(m)} today` : 'No sessions yet today'}${x.goal ? `, goal ${hours(x.goal)}` : ''}</small></div>${ctx.timer ? '<button class="btn" data-act="stopfocus">Stop</button>' : `<div class="chips">${[15, 25, 50].map(n => `<button data-act="startfocus" data-n="${n}">${n} min</button>`).join('')}</div>`}</div>` : m ? `<p class="sublabel">${hours(m)} of focus time</p>` : ''}`];
   },
   personal(state, x, date, ctx) {
     const ts = a.tasksIn(state, 'personal', date), done = ts.filter(t => c.isDone(state, t, date)).length;
@@ -79,10 +72,30 @@ const body = {
 };
 const addForm = (k, label) => `<form class="add" data-add="${k}"><input id="add-${k}" name="title" placeholder="${label}" aria-label="${label}" autocomplete="off" maxlength="500"><button aria-label="Add">${I.plus}</button></form>`;
 
-export function cards(state, date, ctx) {
-  const cols = [[], []];
-  a.areas(state).forEach((x, i) => { const [status, inner] = body[a.keyOf(x)](state, x, date, ctx); cols[i % 2].push(card(state, x, date, status, inner).replace('class="area', `class="area o${i}`)); });
-  return `<div class="areas"><div>${cols[0].join('')}</div><div>${cols[1].join('')}</div></div>`;
+// Tiles. The picture is the button: tapping it does the next small thing (a set, 500 steps, a glass of water).
+// Tapping anywhere else on the tile opens its sheet, where everything for that area lives.
+export function nextStep(state, k, date, ctx) {
+  if (k === 'gym') { const x = a.workout(state, date).exercises.find(e => e.done < e.sets); return x ? 'Next set' : ''; }
+  if (k === 'steps') return '500 steps';
+  if (k === 'food') return a.value(state, 'water', date) < a.area(state, 'food').goal ? 'Water' : '';
+  if (k === 'work') return date !== ctx.now || ctx.timer ? '' : '25 min focus';
+  if (k === 'personal') return a.tasksIn(state, 'personal', date).find(t => !c.isDone(state, t, date))?.title || '';
+  const f = a.fun(state, date); return !f?.text ? 'Surprise me' : f.done ? '' : 'I did it';
+}
+const scene = { steps: () => `<span class="road"></span>${icon('M6 21V4M6 4c5-3 8 3 13 0v9c-5 3-8-3-13 0').replace('<svg', '<svg class="flag"')}<span class="walker">${PIC.steps}</span>`,
+  enjoy: f => `${PIC.enjoy}<span class="print ${f?.text ? f.done ? 'done' : 'wait' : ''}"><svg viewBox="0 0 120 84" aria-hidden="true"><path class="t2" d="M0 0h120v84H0z"/><circle class="t1" cx="84" cy="30" r="14"/><path class="t3" d="M0 62c22-24 42-22 62-4 18-12 38-12 58 4v22H0z"/><path class="t4" d="M0 74c30-14 80-14 120 0v10H0z"/></svg><span class="cap">${esc(f?.text || '')}</span></span>` };
+export function tiles(state, date, ctx) {
+  return `<div class="tiles">${a.areas(state).map(x => { const k = a.keyOf(x), p = a.progress(state, k, date), [status] = body[k](state, x, date, ctx), next = nextStep(state, k, date, ctx), icn = k === 'personal' ? I.check : k === 'enjoy' ? '' : I.plus;
+    const label = k === 'work' && ctx.timer ? `<span class="clock">${ctx.clock()}</span> left` : status;
+    return `<div class="tile c${x.color} t-${k} ${p >= 1 ? 'full' : ''}" data-tile="${k}" data-p="${pct(p)}" data-pk="t-${k}"><a class="open" href="#day/${date}/${k}" data-k="tile-${k}"><span class="tname">${esc(x.name)}</span><span class="tstat">${label}</span></a>
+      <button class="scene" ${next ? `data-act="quick" data-key="${k}"` : `data-act="opensheet" data-key="${k}"`} tabindex="-1" aria-hidden="true">${scene[k] ? scene[k](a.fun(state, date)) : PIC[k]}</button>
+      ${next ? `<button class="pill" data-act="quick" data-key="${k}" data-k="q-${k}" aria-label="${esc(x.name)}: ${esc(next)}">${icn}<span>${esc(next)}</span></button>` : p >= 1 ? `<span class="pill donepill">${I.check}<span>Done</span></span>` : `<button class="pill" data-act="opensheet" data-key="${k}" data-k="q-${k}"><span>Open</span></button>`}</div>`; }).join('')}</div>`;
+}
+export function sheet(state, date, k, ctx) {
+  const x = a.area(state, k), [status, inner] = body[k](state, x, date, ctx);
+  return `<div class="shade" data-act="closesheet"></div><section class="sheet k-${k} c${x.color}" data-p="${pct(a.progress(state, k, date))}" data-pk="s-${k}" id="a-${k}" role="dialog" aria-modal="true" aria-label="${esc(x.name)}" tabindex="-1">${PIC[k]}
+    <header><button data-act="area" data-key="${k}" aria-label="Change ${esc(x.name)}">${I.settings}</button><button data-act="closesheet" aria-label="Close">${I.close}</button></header>
+    <div class="in" id="sheetin"><div class="title2"><h2>${esc(x.name)}</h2><span>${status}</span></div><span class="track"><i data-p="${pct(a.progress(state, k, date))}" data-pk="c-${k}"></i></span>${inner}</div></section>`;
 }
 
 /* ---------- Progress ---------- */
@@ -98,7 +111,8 @@ export function progressPage(state, date, now, first) {
   const good = c.all(state, 'fun').filter(f => f.done && f.text).sort((p, q) => q.id.localeCompare(p.id)).slice(0, 8);
   return `<div class="facts">${facts.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     <div class="grid"><div class="gridhead"><span></span>${days.map(d => `<a href="#day/${d}" class="${d === now ? 'today' : ''}" aria-label="${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}">${fmt(d, { weekday: 'narrow' })}<b>${+d.slice(8)}</b></a>`).join('')}</div>
-    ${list.map(x => { const k = a.keyOf(x), s = a.areaStreak(state, k, now); return `<div class="gridrow c${x.color}"><div><b>${AI[k]}${esc(x.name)}</b><small>${s ? `${s} in a row` : 'No streak'}</small></div>${days.map(d => { const p = d > now ? null : a.progress(state, k, d), t = `${x.name}, ${fmt(d, { weekday: 'long' })}: ${d > now ? 'still to come' : p === null ? 'nothing due' : Math.round(p * 100) + '%'}`; return `<a href="#day/${d}" class="${p === null ? 'none' : p >= 1 ? 'full' : ''}" title="${esc(t)}" aria-label="${esc(t)}"><i data-p="${pct(p)}" data-pk="g${k}${d}"></i>${p >= 1 ? I.check : ''}</a>`; }).join('')}</div>`; }).join('')}</div>
+    ${list.map(x => { const k = a.keyOf(x), s = a.areaStreak(state, k, now); return `<div class="gridrow c${x.color}"><div><b>${esc(x.name)}</b><small>${s ? `${s} in a row` : 'No streak'}</small></div>${days.map(d => { const p = d > now ? null : a.progress(state, k, d), t = `${x.name}, ${fmt(d, { weekday: 'long' })}: ${d > now ? 'still to come' : p === null ? 'nothing due' : Math.round(p * 100) + '%'}`; return `<a href="#day/${d}" class="${p === null ? 'none' : p >= 1 ? 'full' : ''}" title="${esc(t)}" aria-label="${esc(t)}"><i data-p="${pct(p)}" data-pk="g${k}${d}"></i>${p >= 1 ? I.check : ''}</a>`; }).join('')}</div>`; }).join('')}</div>
+    ${month(state, now)}
     <div class="two"><section><div class="head"><h2>Lifting</h2></div>${lifts.length ? `<ul class="rows">${lifts.map(({ n, h }) => { const best = Math.max(...h.map(e => e.kg)), start = h.at(-1).kg, diff = +(h[0].kg - start).toFixed(2); return `<li><span><b>${esc(n)}</b><small>Best ${kgText({ kg: best }, unit)}, ${plural(h.length, 'session')}</small></span><span><b>${kgText(h[0], unit)}</b><small>${h.length < 2 || !diff ? 'Same as the start' : `${diff > 0 ? 'Up' : 'Down'} ${Math.abs(diff)} ${unit} since the start`}</small></span></li>`; }).join('')}</ul>` : '<p class="empty">Add weights to your workouts and tick off sets. Your lifts will show up here.</p>'}</section>
     <section><div class="head"><h2>Good moments</h2></div>${good.length ? `<ul class="rows">${good.map(f => `<li><span><b>${esc(f.text)}</b><small>${fmt(f.id.slice(4), { weekday: 'long', day: 'numeric', month: 'long' })}</small></span>${a.MOODS[f.mood] ? `<span><small>${a.MOODS[f.mood]}</small></span>` : ''}</li>`).join('')}</ul>` : '<p class="empty">Things you enjoyed will collect here.</p>'}</section></div>`;
 }
