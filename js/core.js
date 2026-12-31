@@ -64,6 +64,7 @@ export function clean(r) {
   if (r.type === 'focus') return { ...r, date: isDate(r.date) ? r.date : '', mins: Math.round(num(r.mins, 1440)) };
   if (r.type === 'gym' || r.type === 'plan' || r.type === 'split') return { ...r, name: str(r.name, 60), exercises: exercises(r.exercises), ...(r.type === 'split' ? { order: num(r.order, 999) } : {}), ...(r.split ? { split: str(r.split, 60) } : {}) };
   if (r.type === 'food') return { ...r, name: str(r.name, 100), kcal: Math.round(num(r.kcal, 10000)), grams: num(r.grams, 5000), unit: str(r.unit, 20) };
+  if (r.type === 'photo') return { ...r, date: isDate(r.date) ? r.date : '', text: str(r.text, 300), created: Number(r.created) || 0 };
   if (r.type === 'fun') return { ...r, text: str(r.text, 300), done: !!r.done, mood: str(r.mood, 10) };
   if (r.type === 'ideas') return { ...r, items: (Array.isArray(r.items) ? r.items : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.slice(0, 300)).slice(0, 200) };
   return r;

@@ -4,6 +4,7 @@
 //   food:KEY    calories you set yourself for a food
 //   steps:DATE  water:DATE                meal:DATE:lunch
 //   focus:ID    one finished focus session                fun:DATE   the enjoyable thing for a day
+//   photo:ID   a photo for a day (the picture itself is in photos.js)
 //   vibe:DATE  how the day feels
 //   note:DATE  the first note of a day    jot:ID     any other note
 // Personal work is made of ordinary tasks, whatever list they are in, plus focus time.
@@ -31,10 +32,12 @@ export const splitNo = (state, id) => splits(state).findIndex(s => s.id === id) 
 export const focusMins = (state, date) => all(state, 'focus').reduce((n, f) => n + (f.date === date ? f.mins : 0), 0);
 
 const myFoods = state => Object.fromEntries(all(state, 'food').map(f => [f.id.slice(5), f]));
-export const eaten = (state, text) => readFood(text, myFoods(state));
+export const eaten = (state, text, typing) => readFood(text, myFoods(state), typing);
 export const calories = (state, date) => Object.keys(MEALS).reduce((n, m) => n + sumFood(eaten(state, meal(state, date, m))), 0);
-// Everything you enjoyed, newest first.
-export const moments = state => all(state, 'fun').filter(f => f.done && f.text).sort((x, y) => y.id.localeCompare(x.id));
+export const photosOn = (state, date) => all(state, 'photo').filter(p => p.date === date).sort((x, y) => x.created - y.created);
+// Everything you enjoyed, newest first: [{ id, date, text, mood, photo }]
+export const moments = state => [...all(state, 'fun').filter(f => f.done && f.text).map(f => ({ ...f, date: f.id.slice(4), created: 0 })), ...all(state, 'photo').map(p => ({ ...p, photo: true }))]
+  .sort((x, y) => y.date.localeCompare(x.date) || y.created - x.created);
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 // Every earlier day an exercise was really done, newest first: [{ date, kg }]
@@ -87,7 +90,7 @@ export function progress(state, key, date) {
   } else if (key === 'steps') p = ratio(value(state, 'steps', date), a.goal);
   else if (key === 'food') p = ['breakfast', 'lunch', 'dinner'].filter(m => meal(state, date, m)).length / 6 + ratio(value(state, 'water', date), a.goal) / 2;
   else if (key === 'notes') p = wrote(state, date) ? 1 : 0;
-  else if (key === 'enjoy') p = fun(state, date)?.done ? 1 : 0;
+  else if (key === 'enjoy') p = fun(state, date)?.done || photosOn(state, date).length ? 1 : 0;
   else {
     const ts = tasksOn(state, date);
     if (ts.length) return ts.filter(t => isDone(state, t, date)).length / ts.length;

@@ -20,21 +20,33 @@ test('calories: amounts, units and several foods in one line', () => {
 test('calories: dishes, small typos and numbers you type yourself', () => {
   assert.equal(kcal('chicken tacos'), 210, 'the chicken is part of the taco');
   assert.equal(kcal('3 chicken tacos'), 630);
+  assert.equal(readFood('3 chicken tacos')[0].label, '3 × chicken taco');
   assert.equal(kcal('mac and cheese'), 450);
   assert.equal(kcal('bananna'), 105);
   assert.equal(kcal('protein bar 210 kcal'), 210);
   assert.equal(kcal('coffee without sugar'), 5);
   assert.equal(kcal(''), 0);
-  assert.equal(kcal('<b>&"'), 0);
+  assert.equal(kcal('skipped lunch'), 0);
 });
-test('calories: unknown foods ask, and your own number is used after that', () => {
-  const [x] = readFood("mum's special stew"); assert.equal(x.kcal, null);
+test('calories: unknown foods count as a guess, and your own number is used after that', () => {
+  const [x] = readFood("mum's special blor"); assert.deepEqual([x.kcal, x.guess], [200, true]);
+  assert.equal(readFood('2 idly, blor', {}, true)[1].kcal, null, 'a word still being typed waits');
+  assert.equal(readFood('2 blor, ', {}, true)[0].kcal, 400);
   const mine = { [x.key]: { name: x.name, kcal: 300, grams: 0, unit: '' }, egg: { name: 'egg', kcal: 90, grams: 50, unit: '' } };
-  assert.equal(kcal("2 mum's special stew", mine), 600);
+  assert.equal(kcal("2 mum's special blor", mine), 600);
   assert.equal(kcal('2 eggs', mine), 180);
   assert.equal(foodKey('Eggs'), 'egg');
 });
 test('fun wheel: always eight ideas, each with a picture', () => {
   for (const d of Object.keys(DECKS)) { const r = ride(d, ['Only one']); assert.equal(r.length, 8); for (const t of r) assert.ok(art(kindOf(t))); }
   assert.deepEqual([...new Set(ride('mine', ['Only one']))], ['Only one']);
+});
+test('calories: everyday foods are known, in their usual spellings', () => {
+  for (const t of ['2 idly', 'chapathi', 'bhindi fry', 'oreos', 'cherries', 'bread jam', 'veg puff', 'bisibelebath', 'chicken wrap', 'hash browns', 'meals', 'pani puri', 'meatballs', 'cold brew', 'sambar rice'])
+    for (const x of readFood(t)) assert.ok(!x.guess && x.kcal > 0, t);
+  assert.deepEqual(readFood('bhindi okra dondakay').map(x => x.name), ['bhindi', 'okra', 'dondakaya'], 'typed in a row, one with a slip');
+  assert.equal(kcal('dal roti'), 285);
+  assert.equal(kcal('idli vada'), 195);
+  assert.equal(kcal('dondakaya fry'), 110, 'a fry is not french fries');
+  assert.equal(kcal('french fries'), 365);
 });

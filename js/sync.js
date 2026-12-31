@@ -8,7 +8,7 @@ const encode = text => { const b = new TextEncoder().encode(text); let s = ''; f
 const decode = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-export function createSync({ getState, mergeIn, onStatus, fetcher = (...a) => fetch(...a), delay = 800 }) {
+export function createSync({ getState, mergeIn, onStatus, photos = null, fetcher = (...a) => fetch(...a), delay = 800 }) {
   let cfg = null, running = null, again = false, remote = null, etag = '';
 
   async function api(c, path, opts = {}) {
@@ -65,6 +65,36 @@ export function createSync({ getState, mergeIn, onStatus, fetcher = (...a) => fe
     throw new Error('Another device is syncing right now. This will retry shortly.');
   }
 
+  // Each photo is its own file, photos/ID.jpg. They never change, so one is only ever sent, fetched or removed.
+  async function pictures(c) {
+    const { send, fetch, gone } = photos.todo(getState()), at = id => `/contents/photos/${id.slice(6)}.jpg`, bad = res => new Error(`A photo could not sync. GitHub returned an error (${res.status}).`);
+    for (const id of send) {
+      if (cfg !== c) return;
+      for (let i = 0; ; i++) {
+        const res = await api(c, at(id), { method: 'PUT', body: JSON.stringify({ message: 'Add photo', content: await photos.read(id) }) });
+        if (res.ok || res.status === 422) { await photos.mark(id, true); break; } // 422: it is already there
+        if (res.status !== 409 || i > 3) throw bad(res);
+        await wait(delay * (i + 1));
+      }
+    }
+    for (const id of fetch) {
+      if (cfg !== c) return;
+      const res = await api(c, at(id));
+      if (res.status === 404) { photos.missing(id); continue; } // the other device has not sent it yet
+      if (!res.ok) throw bad(res);
+      let file = await res.json();
+      if (file.encoding !== 'base64') { const blob = await api(c, `/git/blobs/${file.sha}`); if (!blob.ok) throw bad(blob); file = await blob.json(); }
+      await photos.write(id, file.content); await photos.mark(id, true); photos.arrived?.(id);
+    }
+    for (const id of gone) {
+      if (cfg !== c) return;
+      const res = await api(c, at(id));
+      if (res.ok) { const del = await api(c, at(id), { method: 'DELETE', body: JSON.stringify({ message: 'Remove photo', sha: (await res.json()).sha }) }); if (!del.ok && del.status !== 404) throw bad(del); }
+      else if (res.status !== 404) throw bad(res);
+      await photos.mark(id, false);
+    }
+  }
+
   function run() {
     if (!cfg) return Promise.resolve();
     if (running) { again = true; return running; }
@@ -72,7 +102,7 @@ export function createSync({ getState, mergeIn, onStatus, fetcher = (...a) => fe
     onStatus('busy', 'Syncing');
     running = (async () => {
       try {
-        do { again = false; await once(c); } while (again && cfg === c);
+        do { again = false; await once(c); if (photos && cfg === c) await pictures(c); } while (again && cfg === c);
         if (cfg === c) onStatus('ok', 'Synced');
       } catch (e) { if (cfg === c) onStatus(e.offline ? 'offline' : 'error', e.message); }
     })().finally(() => { running = null; if (cfg && cfg !== c) run(); });

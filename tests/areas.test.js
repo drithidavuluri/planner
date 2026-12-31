@@ -89,3 +89,8 @@ test('a weekday plan you made before becomes Day 1, Day 2..., only once', () => 
   assert.equal(c.upgrade(s), s);
   const untouched = make(plan(1, 'Push', 1)); assert.equal(c.upgrade(untouched), untouched);
 });
+test('a photo completes Enjoyment for its day and joins the scrapbook', () => {
+  const s = make({ id: 'photo:a', type: 'photo', date: MON, text: 'Pottery', created: 2 }, { id: 'photo:b', type: 'photo', date: 'x' }, { id: 'fun:' + TUE, type: 'fun', text: 'Film', done: true });
+  assert.equal(a.progress(s, 'enjoy', MON), 1); assert.equal(a.progress(s, 'enjoy', SAT), 0);
+  assert.deepEqual(a.moments(s).map(m => m.id), ['fun:' + TUE, 'photo:a', 'photo:b']);
+});

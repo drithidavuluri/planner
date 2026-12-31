@@ -6,7 +6,7 @@ import * as a from './areas.js';
 // What each level brings to the town.
 export const UNLOCKS = { 2: 'A hot-air balloon', 3: 'A cat by the library', 4: 'Blossom on the trees', 5: 'String lights', 6: 'A pond with a duck', 7: 'A rainbow', 8: 'Paper lanterns in the sky' };
 // Year goals: [starting target, what is counted]
-export const YEAR = { gym: [150, 'workouts'], steps: [2500000, 'steps'], food: [200, 'full food days'], work: [250, 'hours of focus'], notes: [150, 'notes written'], enjoy: [150, 'fun things'] };
+export const YEAR = { gym: [150, 'workouts'], steps: [2500000, 'steps'], food: [200, 'full food days'], work: [250, 'hours of focus'], notes: [150, 'notes written'], enjoy: [150, 'fun days'] };
 
 // Up to 10 points an area each day, and 10 more for finishing three or more areas with nothing left.
 export function dayPoints(state, date) {
@@ -19,7 +19,7 @@ export function byDay(state) {
   const base = {}, days = new Map();
   for (const r of Object.values(state)) {
     if (r.deleted || r.type === 'habit') continue;
-    const d = DATED.has(r.type) ? r.id.match(/\d{4}-\d\d-\d\d/)?.[0] : r.type === 'focus' || r.type === 'jot' || (r.type === 'task' && !r.repeat) ? r.date || '-' : '';
+    const d = DATED.has(r.type) ? r.id.match(/\d{4}-\d\d-\d\d/)?.[0] : r.type === 'focus' || r.type === 'jot' || r.type === 'photo' || (r.type === 'task' && !r.repeat) ? r.date || '-' : '';
     if (!d) { base[r.id] = r; continue; }
     if (!days.has(d)) days.set(d, []);
     days.get(d).push(r);
@@ -61,6 +61,6 @@ export function yearCount(state, key, year) {
   if (key === 'steps') return sum('steps', r => mine(day(r)) ? r.value : 0);
   if (key === 'food') return sum('water', r => mine(day(r)) && a.progress(state, 'food', day(r)) >= 1 ? 1 : 0);
   if (key === 'work') return Math.floor(sum('focus', r => mine(r.date) ? r.mins : 0) / 60);
-  if (key === 'enjoy') return sum('fun', r => r.done && mine(day(r)) ? 1 : 0);
+  if (key === 'enjoy') return new Set(a.moments(state).map(m => m.date).filter(mine)).size;
   return a.notes(state).filter(n => mine(n.date)).length;
 }

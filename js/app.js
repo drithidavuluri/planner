@@ -4,6 +4,7 @@ import { createSync } from './sync.js';
 import * as g from './game.js';
 import { town } from './town.js';
 import { ride } from './fun.js';
+import * as pics from './photos.js';
 import { esc, I, fmt, time, plural } from './ui.js';
 import { tiles, sheet, vibes, progressPage, AI, hours, kgText, kcalLine, eatenLine, cabinAt } from './cards.js';
 
@@ -47,7 +48,7 @@ const newId = () => [...crypto.getRandomValues(new Uint8Array(9))].map(b => b.to
 
 let syncState = { kind: 'off', text: 'Not syncing' }, lastSync = 0;
 const sync = createSync({
-  getState: () => state,
+  getState: () => state, photos: { ...pics, arrived: () => fillPhotos() },
   mergeIn(other) {
     const merged = c.upgrade(c.merge(state, other));
     if (c.serialise(merged) === c.serialise(state)) return;
@@ -99,8 +100,8 @@ const stepper = (unit, label) => `<div class="stepper"><button data-act="step" d
   <button data-act="today">${label}</button><button data-act="step" data-n="1" aria-label="Next ${unit}">${I.next}</button></div>`;
 const habitsOn = d => c.all(state, 'habit').filter(h => c.habitDue(h, d)).sort((a, b) => a.created - b.created);
 
-let deck = 'any', wheel = [], allFun = false; // the ideas now on the ferris wheel
-const ctx = () => ({ now, timer, clock, taskList, draft, allNotes, allFun, deck, first: prefs.first, ride: wheel.length ? wheel : (wheel = ride(deck, state.ideas?.items || [])) });
+let deck = 'any', wheel = [], funMax = 6; // the ideas now on the ferris wheel
+const ctx = () => ({ now, timer, clock, taskList, draft, allNotes, funMax, photo: pics.url, deck, first: prefs.first, ride: wheel.length ? wheel : (wheel = ride(deck, state.ideas?.items || [])) });
 
 /* ---------- views ---------- */
 const views = {
@@ -175,7 +176,7 @@ const views = {
         <form id="addlist" class="row"><input name="name" placeholder="New list" aria-label="New list name" maxlength="100" required><button class="btn">Add list</button></form></section>
       <section><h2>Appearance</h2><label>Theme<select data-pref="theme">${opt('', 'Match this device', prefs.theme)}${opt('light', 'Light', prefs.theme)}${opt('dark', 'Dark', prefs.theme)}</select></label>
         <label>Week starts on<select data-pref="first">${opt(1, 'Monday', prefs.first)}${opt(0, 'Sunday', prefs.first)}${opt(6, 'Saturday', prefs.first)}</select></label></section>
-      <section><h2>Backup</h2><p>A backup file holds everything except your access token. Importing adds to what is here and keeps the newest version of each item.</p><p class="row"><button class="btn" data-act="export">Export backup</button><label class="btn file">Import backup<input id="import" type="file" accept=".json,application/json"></label></p></section>
+      <section><h2>Backup</h2><p>A backup file holds everything, photos included, except your access token. Importing adds to what is here and keeps the newest version of each item.</p><p class="row"><button class="btn" data-act="export">Export backup</button><label class="btn file">Import backup<input id="import" type="file" accept=".json,application/json"></label></p></section>
     </div>`;
   },
 };
@@ -194,6 +195,42 @@ function results() {
 }
 
 /* ---------- drawing ---------- */
+function fillPhotos() { for (const el of document.querySelectorAll('img[data-photo]:not([src])')) pics.load(el.dataset.photo).then(u => { if (u) el.src = u; }, () => {}); }
+// The picker lives outside the page, because the page may redraw while the camera is open.
+const picker = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true, className: 'vh', tabIndex: -1 });
+picker.setAttribute('aria-hidden', 'true'); document.body.append(picker);
+let shotDate = '', busy = false;
+async function keepPhoto(buf, text, day) {
+  const id = 'photo:' + newId(); await pics.save(id, buf);
+  return { id, type: 'photo', date: day, text, created: Date.now() };
+}
+function addPhotos(recs, day) {
+  const was = day === date ? a.progress(state, 'enjoy', date) : null, had = g.standing(state, now).points, back = quietly(() => put(...recs)); render();
+  toast(recs.length > 1 ? `${recs.length} photos added` : 'Photo added', back); point = [innerWidth / 2, innerHeight * .4]; celebrate('enjoy', was);
+  const won = g.standing(state, now).points - had; if (won > 0) plus(won, ...point);
+}
+const noRoom = 'This browser could not keep the photo. It may be out of space, or in private mode.';
+picker.addEventListener('change', async () => {
+  const files = [...picker.files].slice(0, 12), day = shotDate; picker.value = ''; if (!files.length || busy) return;
+  busy = true; toast(files.length > 1 ? 'Getting your photos ready' : 'Getting your photo ready');
+  try {
+    if (files.length === 1) {
+      const buf = await pics.shrink(files[0]), src = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); $('#toast').innerHTML = '';
+      editing = { kind: 'photo', isNew: true, buf, day, src }; showPhoto(src, '');
+    } else {
+      const recs = []; let bad = 0;
+      for (const f of files) { let buf; try { buf = await pics.shrink(f); } catch { bad++; continue; } try { recs.push(await keepPhoto(buf, '', day)); } catch { throw new Error(noRoom); } }
+      if (recs.length) addPhotos(recs, day); if (bad) toast(`${plural(bad, 'picture')} could not be opened. Try JPEG or PNG.`);
+    }
+  } catch (e) { toast(e.message); } finally { busy = false; }
+});
+function showPhoto(src, text, old) {
+  show(`<form method="dialog" id="editor" class="photoform"><h2 tabindex="-1" autofocus>${old ? fmt(old.date, { weekday: 'long', day: 'numeric', month: 'long' }) : 'New photo'}</h2><img class="shot" ${old ? `data-photo="${esc(old.id)}"` : ''} ${src ? `src="${esc(src)}"` : ''} alt="${esc(text || 'Your photo')}">
+    <label>What was it?<input name="text" value="${esc(text)}" maxlength="300" autocomplete="off" placeholder="Tried pottery for the first time"></label><p class="error" role="alert"></p>
+    <div class="row"><button class="btn">Save</button><button type="button" class="text" data-act="close">${old ? 'Close' : 'Cancel'}</button>${old ? `<span class="gap"></span><button type="button" class="text" data-act="savephoto">Download</button><button type="button" class="text danger" data-act="delphoto">Delete</button>` : ''}</div></form>`);
+  fillPhotos();
+}
+dialog.addEventListener('close', () => { if (editing?.src) { URL.revokeObjectURL(editing.src); editing.src = ''; } });
 function renderNav() {
   const label = { off: 'Not syncing', busy: 'Syncing', ok: 'Synced', offline: 'Offline', error: 'Sync problem' }[syncState.kind];
   $('#nav').innerHTML = `<strong class="brand">Planner</strong>` + Object.entries(VIEWS).map(([k, l]) => `<a href="${link(k)}" ${k === view ? 'aria-current="page"' : ''}>${I[k]}<span>${l}</span>${k === 'settings' ? `<i class="dot ${syncState.kind}" title="${label}"></i>` : ''}</a>`).join('') + `<p class="syncstate"><i class="dot ${syncState.kind}"></i>${label}</p>`;
@@ -244,7 +281,7 @@ function render() {
   const el0 = document.activeElement, key = main.contains(el0) && (el0.id ? '#' + CSS.escape(el0.id) : el0.dataset.k && `[data-k="${CSS.escape(el0.dataset.k)}"]`);
   const sel = el0?.matches?.('textarea,input[type=search]') ? [el0.selectionStart, el0.selectionEnd] : null;
   const at = $('#sheetin')?.scrollTop, fresh = main.classList.contains('fresh');
-  main.innerHTML = views[view](); main.className = 'v-' + view + (fresh ? ' fresh' : ''); paint(); walkTown();
+  main.innerHTML = views[view](); fillPhotos(); main.className = 'v-' + view + (fresh ? ' fresh' : ''); paint(); walkTown();
   if (open && at) $('#sheetin').scrollTop = at;
   document.documentElement.classList.toggle('locked', !!open);
   for (const el of [$('#nav'), $('#fab'), ...(view === 'day' ? main.children : [])]) el.inert = !!open && !el.matches('.sheet,.shade');
@@ -369,6 +406,12 @@ dialog.addEventListener('submit', e => {
     dialog.close(); toast(`${editing.name} saved`, put({ id: 'food:' + editing.key, type: 'food', name: editing.name, kcal: n, grams: editing.grams, unit: editing.unit })); return;
   }
   if (editing.kind === 'note') { const text = f.elements.text.value.trim(), n = { ...editing.base, ...state[editing.id] }; dialog.close(); toast(text ? 'Note saved' : 'Note deleted', text ? put({ ...n, deleted: undefined, type: editing.base.type, text, pin: f.elements.pin.checked }) : remove(n)); return; }
+  if (editing.kind === 'photo') {
+    const text = f.elements.text.value.trim(), e0 = editing;
+    if (e0.id) { const p = state[e0.id]; dialog.close(); if (p && !p.deleted && p.text !== text) toast('Saved', put({ ...p, text })); return; }
+    if (e0.saving) return; e0.saving = true;
+    keepPhoto(e0.buf, text, e0.day).then(r => { dialog.close(); addPhotos([r], e0.day); }, () => { e0.saving = false; err(noRoom); }); return;
+  }
   if (editing.kind === 'info') return dialog.close();
   if (editing.kind === 'me') { dialog.close(); put({ id: 'me', type: 'me', name: f.elements.name.value.trim() }); return; }
   if (editing.kind === 'area') {
@@ -482,7 +525,7 @@ const act = {
     if (k === 'food') act.water({ dataset: { n: a.value(state, 'water', date) + 1 } });
     if (k === 'work') act.startfocus({ dataset: { n: 25 } });
     if (k === 'notes') { openedFrom = 'tile'; go('day', `${date}/notes`); return setTimeout(() => $('#jot')?.focus(), 60); }
-    if (k === 'enjoy') a.fun(state, date)?.text ? act.fundone() : act.surprise();
+    if (k === 'enjoy') { const f = a.fun(state, date); f?.text && !f.done ? act.fundone() : act.addphoto(); }
     react(k);
   },
   closesheet: () => go('day', date),
@@ -516,7 +559,7 @@ const act = {
   },
   delfood() { const r = state['food:' + editing.key]; dialog.close(); if (r) toast('Your number is forgotten', remove(r)); },
   deck(b) { if (spinning) return; deck = b.dataset.n; wheel = []; render(); },
-  allfun() { allFun = true; render(); },
+  allfun() { funMax += 24; render(); },
   spin() {
     if (spinning) return;
     const ideas = wheel, cur = a.fun(state, date)?.text, d = date, can = ideas.map((_, i) => i).filter(i => ideas[i] !== cur), i = can[Math.floor(Math.random() * can.length)] ?? 0;
@@ -532,14 +575,10 @@ const act = {
   water(b) { const n = +b.dataset.n, w = a.value(state, 'water', date), was = a.progress(state, 'food', date); step('water', w === n ? n - 1 : n); celebrate('food', was); },
   startfocus(b) { const start = Date.now(); timer = { start, end: start + b.dataset.n * 60000, date: now }; try { localStorage.setItem(TIMER, JSON.stringify(timer)); } catch {} render(); },
   stopfocus: () => endFocus(),
-  surprise() {
-    const el = $('#fun-in'), cur = el ? el.value.trim() : a.fun(state, date)?.text || '', items = ctx().ride.filter(t => t !== cur), d = date;
-    if (!items.length) return;
-    const any = () => items[Math.floor(Math.random() * items.length)], text = any();
-    const land = () => put({ id: 'fun:' + d, type: 'fun', text, done: false, mood: '' });
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return land();
-    let n = 0; const spin = setInterval(() => { const box = $('#fun-in'), cap = $('.t-enjoy .cap'); if (++n > 9 || !(box || cap)) { clearInterval(spin); land(); } else { if (box) box.value = any(); if (cap) { cap.textContent = any(); cap.parentElement.classList.add('wait'); } } }, 80);
-  },
+  addphoto() { shotDate = date; picker.click(); },
+  photo(b) { const p = state[b.dataset.id]; if (!p || p.deleted) return; editing = { kind: 'photo', isNew: false, id: p.id }; showPhoto(pics.url(p.id), p.text, p); },
+  delphoto() { const p = state[editing.id]; dialog.close(); if (p) toast('Photo deleted', remove(p)); },
+  async savephoto() { const p = state[editing.id], u = await pics.load(p.id).catch(() => ''); if (!u) return toast('This photo is still on its way to this device.'); const l = document.createElement('a'); l.href = u; l.download = `photo-${p.date}.jpg`; l.click(); },
   fundone() { const f = a.fun(state, date), typed = $('#fun-in')?.value.trim(), was = a.progress(state, 'enjoy', date); const text = typed || f?.text; if (!text) return; put({ ...f, id: 'fun:' + date, type: 'fun', text, done: !f?.done, mood: '' }); celebrate('enjoy', was); },
   mood(b) { const f = a.fun(state, date); put({ ...f, mood: f.mood === b.dataset.n ? '' : b.dataset.n }); },
   new: b => openTask(null, b.dataset.date),
@@ -564,9 +603,10 @@ const act = {
   sync: () => sync.run(),
   disconnect() { syncCfg = { repo: '', token: '' }; localStorage.removeItem(SYNC); sync.set(null); render(); toast('Disconnected. Your plans are still on this device.'); },
   dellist(b) { const l = state[b.dataset.id]; toast(`Deleted the list "${l.name}". Its tasks are kept.`, remove(l)); },
-  export() {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([c.serialise(state)], { type: 'application/json' }));
-    a.download = `planner-backup-${now}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  async export() {
+    const photos = {}; for (const p of c.all(state, 'photo')) { const b = await pics.read(p.id).catch(() => ''); if (b) photos[p.id] = b; }
+    const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([c.serialise(state).replace(/\]}\n$/, `],"photos":${JSON.stringify(photos)}}\n`)], { type: 'application/json' }));
+    l.download = `planner-backup-${now}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 10000);
   },
 };
 document.addEventListener('click', e => { if (e.target.closest('[data-place]')) openedFrom = 'town'; else if (e.target.closest('.tile')) openedFrom = 'tile'; const b = e.target.closest('[data-act]'); if (b?.matches('a')) e.preventDefault(); if (!b) return;
@@ -591,8 +631,8 @@ const setDraft = t => { draft = t; try { t ? localStorage.setItem(DRAFT, t) : lo
 main.addEventListener('input', e => {
   if (e.target.id === 'jot') setDraft(e.target.value);
   if (e.target.dataset.meal) { // count while you type
-    const typed = Object.fromEntries([...main.querySelectorAll('[data-meal]')].map(i => [i.dataset.meal, i.value]));
-    $('#kcal').innerHTML = kcalLine(state, date, typed); $(`[data-eaten="${e.target.dataset.meal}"]`).innerHTML = eatenLine(state, e.target.value);
+    const typed = Object.fromEntries([...main.querySelectorAll('[data-meal]')].map(i => [i.dataset.meal, i.value])); typed.now = e.target.dataset.meal;
+    $('#kcal').innerHTML = kcalLine(state, date, typed); $(`[data-eaten="${e.target.dataset.meal}"]`).innerHTML = eatenLine(state, e.target.value, true);
   }
   if (e.target.id === 'search') { query = e.target.value; $('#results').innerHTML = results(); }
 });
@@ -605,7 +645,9 @@ main.addEventListener('change', async e => {
   else if (el.dataset.list) { const l = state[el.dataset.list], name = el.value.trim(); if (name && l && !l.deleted) put({ ...l, name }); else el.value = l?.name || ''; }
   else if (el.dataset.pref) savePrefs({ [el.dataset.pref]: el.dataset.pref === 'first' ? +el.value : el.value });
   else if (el.id === 'import' && el.files[0]) {
-    try { state = c.upgrade(c.merge(state, c.deserialise(await el.files[0].text()))); persist(); render(); syncSoon(); toast('Backup imported'); }
+    try { const text = await el.files[0].text(), next = c.upgrade(c.merge(state, c.deserialise(text))), kept = JSON.parse(text).photos || {};
+      for (const id of Object.keys(kept)) if (next[id]?.type === 'photo' && typeof kept[id] === 'string') await pics.write(id, kept[id]).catch(() => { throw new Error(noRoom); });
+      state = c.upgrade(c.merge(state, next)); persist(); render(); syncSoon(); toast('Backup imported'); }
     catch (err) { toast(err.message); }
     el.value = '';
   }
@@ -635,7 +677,7 @@ main.addEventListener('submit', async e => {
   const err = $('.error', f), b = $('button', f);
   if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo)) { err.textContent = 'Write the repo as your-username/planner-data.'; return; }
   err.textContent = ''; b.disabled = true; b.textContent = 'Connecting';
-  try { await sync.check(cfg); syncCfg = cfg; localStorage.setItem(SYNC, JSON.stringify(cfg)); sync.set(cfg); render(); await sync.run(); }
+  try { await sync.check(cfg); if (cfg.repo !== pics.lastRepo()) await pics.forgetUploads().catch(() => {}); pics.lastRepo(cfg.repo); syncCfg = cfg; localStorage.setItem(SYNC, JSON.stringify(cfg)); sync.set(cfg); render(); await sync.run(); }
   catch (x) { err.textContent = x.message; b.disabled = false; b.textContent = 'Connect'; }
 });
 
@@ -667,6 +709,6 @@ setInterval(() => { newDay(); if (!document.hidden) sync.run(); }, 60000);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
 applyTheme(); route();
-if (syncCfg.token) { sync.set(syncCfg); sync.run(); }
+pics.ready.then(() => { pics.tidy(state).catch(() => {}); if (syncCfg.token) { sync.set(syncCfg); sync.run(); } });
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js').catch(() => {});

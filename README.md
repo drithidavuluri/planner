@@ -7,6 +7,7 @@ A personal planner for laptop and phone, built around six areas: gym, steps, foo
 | What | Where |
 | --- | --- |
 | The app (this code) | A public repo, hosted by GitHub Pages |
+| Your photos | On each device, and in the same private repo in `photos/`. Shrunk first, with hidden details such as location removed |
 | Your plans | On each device, and in a separate **private** repo as `planner.json` |
 
 Your plans never go in the public repo. Every sync that changes something is a commit in the private repo, so you also get a full history.
@@ -68,10 +69,10 @@ Tap a picture (or the button under it) to do the next small thing, such as one s
 
 - **Gym**: fixed plans called Day 1 to Day 5, with your own exercises. They belong to no weekday: pick one on the day you go, or pick "your choice" and add exercises as you go. Add, change or delete days and exercises with the pencil. Changes inside a workout are for that date only. Tap a circle when a set is done, and use - and + for the weight. It remembers what you lifted last time. Days with nothing picked are rest days and never break a streak.
 - **Steps**: type your total or tap to add. Websites cannot read your phone's step counter, so this is by hand.
-- **Food**: what you ate, with calories counted as you type, and glasses of water. Write it naturally: `2 eggs, toast, coffee`, `200g rice and dal`, `protein bar 210 kcal`. Numbers are estimates for usual portions, from a list inside the app, so nothing you type is sent anywhere. Tap a food to set your own number, which is remembered.
+- **Food**: what you ate, with calories counted as you type, and glasses of water. Write it naturally: `2 eggs, toast, coffee`, `200g rice and dal`, `protein bar 210 kcal`. Numbers are estimates for usual portions, from a list inside the app, so nothing you type is sent anywhere. A food it does not know counts as a guess, shown with an outline. Tap any food to set your own number, which is remembered.
 - **Personal work**: all your tasks for the day, and a focus timer.
 - **Notes**: write as many as you like, pin the ones you need, and find them all in one place.
-- **Enjoyment**: pick a mood, spin the ferris wheel and get a ticket for one fun thing, or write your own. Once done, it goes in your scrapbook.
+- **Enjoyment**: add photos of anything new you did, with a few words, from the camera or your library. Or pick a mood, spin the ferris wheel and get a ticket for one fun thing, or write your own. Once done, it goes in your scrapbook.
 
 ### Make it yours
 
@@ -94,7 +95,8 @@ Keys: `n` new task, `d` `w` `m` `k` `p` for Day, Week, Month, Tasks and Progress
 - Sync runs when you open the planner, a few seconds after a change, and every minute while it is open. If the same task was edited on two devices, the newest edit wins.
 - There are no reminder notifications. Those need a server, which this deliberately does not have.
 - The token is kept in the browser on each device. All sites at `YOUR-USERNAME.github.io` share browser storage, so only publish code you trust there.
-- Settings can export a backup file.
+- Settings can export a backup file, photos included.
+- Deleting a photo removes it from the repo, but GitHub keeps old versions in the repo's history.
 
 ## Working on it
 
@@ -108,6 +110,7 @@ npm test
 - `js/core.js`: dates, repeats, quick add, merging
 - `js/areas.js`: what each area records and how its progress is worked out
 - `js/foods.js`: the food list, and reading calories from what you type
+- `js/photos.js`: shrinking and storing photos
 - `js/fun.js`: ideas and pictures for the ferris wheel
 - `js/sync.js`: GitHub sync
 - `js/cards.js`: the area tiles, pop-ups and Progress page

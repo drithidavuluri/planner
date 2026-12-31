@@ -29,6 +29,8 @@ function month(state, now) {
     return `<a href="#day/${d}" title="${t}" aria-label="${t}"><span><i data-p="${v.toFixed(4)}" data-pk="m${d}"></i></span><small>${+d.slice(8)}</small></a>`; }).join('')}</div>`;
 }
 
+const photo = (p, ctx) => `<img data-photo="${esc(p.id)}" ${ctx.photo(p.id) ? `src="${esc(ctx.photo(p.id))}"` : ''} alt="">`;
+const snap = (p, ctx) => `<button class="snap" data-act="photo" data-id="${esc(p.id)}" data-k="f${esc(p.id)}" aria-label="Open photo${p.text ? `: ${esc(p.text)}` : ''}"><span class="polaroid">${photo(p, ctx)}<span>${esc(p.text)}</span></span>`;
 const polaroid = text => `<span class="polaroid"><svg viewBox="-60 -42 120 84" aria-hidden="true"><path class="t2" d="M-60-42H60V42H-60z"/><g transform="scale(1.15)">${art(kindOf(text))}</g></svg><span>${esc(text)}</span></span>`;
 // Eight cabins, one idea in each. The first one is drawn at the top; app.js turns the wheel.
 export const cabinAt = (i, turn) => { const r = (i * 45 + turn - 90) * Math.PI / 180; return `translate(${(150 + 96 * Math.cos(r)).toFixed(2)} ${(134 + 96 * Math.sin(r)).toFixed(2)})`; };
@@ -36,12 +38,12 @@ const ferris = ideas => `<svg id="ferris" viewBox="0 0 300 282" aria-hidden="tru
   ${ideas.map((t, i) => `<g class="cabin" transform="${cabinAt(i, 0)}"><circle class="t2" r="27"/><circle class="cabring" r="27"/><g transform="scale(.62)">${art(kindOf(t))}</g></g>`).join('')}<path class="t4" d="M141 0h18l-9 9z"/></svg>`;
 // The calories line, and what was understood in each meal. Also redrawn by app.js as you type.
 export const kcalLine = (state, date, typed = {}) => {
-  const n = Object.keys(a.MEALS).reduce((t, m) => t + sumFood(a.eaten(state, typed[m] ?? a.meal(state, date, m))), 0), of = a.area(state, 'food')?.kcal;
+  const n = Object.keys(a.MEALS).reduce((t, m) => t + sumFood(a.eaten(state, typed[m] ?? a.meal(state, date, m), m === typed.now)), 0), of = a.area(state, 'food')?.kcal;
   return `<b>${thousands(n)}</b><span>kcal${date === c.today() ? ' today' : ''}${of ? `, of about ${thousands(of)}` : ''}</span>`;
 };
-export const eatenLine = (state, text) => { const xs = a.eaten(state, text); return xs.map(x => {
-  const inner = `<span>${esc(x.label)}</span><b>${x.kcal === null ? 'Add calories' : x.kcal}</b>`;
-  return x.said ? `<span class="bite">${inner}</span>` : `<button type="button" class="bite ${x.kcal === null ? 'ask' : ''}" data-act="bite" data-food="${esc(x.key)}" data-name="${esc(x.name)}" data-kcal="${x.each ?? ''}" data-grams="${x.grams || ''}" data-unit="${esc(x.unit || '')}" aria-label="${esc(x.label)}, ${x.kcal === null ? 'not known, add its calories' : `${x.kcal} calories, change`}">${inner}</button>`; }).join('') + (xs.length > 1 && xs.some(x => x.kcal) ? `<span class="bitesum">${thousands(sumFood(xs))} kcal</span>` : ''); };
+export const eatenLine = (state, text, typing) => { const xs = a.eaten(state, text, typing); return xs.map(x => {
+  const inner = `<span>${esc(x.label)}</span><b>${x.kcal === null ? '...' : x.guess ? `about ${x.kcal}?` : x.kcal}</b>`;
+  return x.said ? `<span class="bite">${inner}</span>` : `<button type="button" class="bite ${x.guess ? 'ask' : ''}" data-act="bite" data-food="${esc(x.key)}" data-name="${esc(x.name)}" data-kcal="${x.each ?? ''}" data-grams="${x.grams || ''}" data-unit="${esc(x.unit || '')}" aria-label="${esc(x.label)}, ${x.guess ? 'a guess, set its calories' : `${x.kcal} calories, change`}">${inner}</button>`; }).join('') + (xs.length > 1 && xs.some(x => x.kcal) ? `<span class="bitesum">${thousands(sumFood(xs))} kcal</span>` : ''); };
 
 /* ---------- cards ---------- */
 const body = {
@@ -76,7 +78,7 @@ const body = {
     const seen = [...new Set(c.all(state, 'meal').sort((p, q) => q.updatedAt - p.updatedAt).map(m => m.text).filter(Boolean))].slice(0, 30);
     const all = a.calories(state, date);
     return [all ? `${thousands(all)} kcal` : meals === 3 ? `${w} of ${n} water` : `${meals} of 3 meals`, `<div class="kcal" id="kcal">${kcalLine(state, date)}</div>${Object.entries(a.MEALS).map(([m, l]) => `<div class="mealbox"><label class="meal"><span>${l}</span><input id="meal-${m}" data-meal="${m}" data-live list="mealsseen" maxlength="300" autocomplete="off" placeholder="${m === 'snacks' ? 'Anything in between' : m === 'breakfast' ? '2 eggs, toast, coffee' : 'What did you have?'}" value="${esc(a.meal(state, date, m))}"></label><div class="eaten" data-eaten="${m}">${eatenLine(state, a.meal(state, date, m))}</div></div>`).join('')}<datalist id="mealsseen">${seen.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
-      <p class="hint">Estimates for usual portions. Amounts help: 200g rice, 2 slices pizza. Tap a food to set your own number.</p>
+      <p class="hint">Counted for you, using usual portions. Amounts help: 200g rice, 2 slices pizza. An outlined food is a guess: tap it to set the right number.</p>
       <p class="sublabel">Water</p><div class="glasses">${Array.from({ length: n }, (_, i) => `<button data-act="water" data-n="${i + 1}" data-k="g${i}" aria-pressed="${i < w}" aria-label="Water, glass ${i + 1}"><svg viewBox="0 0 24 28" aria-hidden="true"><path class="wet" d="M5.3 9h13.4L17.5 25h-11z"/><path d="M4 2h16l-2.5 23.5h-11z"/></svg></button>`).join('')}</div>`];
   },
   work(state, x, date, ctx) {
@@ -91,10 +93,11 @@ const body = {
       ${all.length ? `<ul class="notelist">${all.slice(0, ctx.allNotes ? 1e4 : 12).map(j => `<li><button data-act="note" data-id="${esc(j.id)}" data-k="n${esc(j.id)}"><small>${j.pin ? 'Pinned, ' : ''}${j.date ? fmt(j.date, { weekday: 'short', day: 'numeric', month: 'short', ...(j.date.slice(0, 4) !== ctx.now.slice(0, 4) ? { year: 'numeric' } : {}) }) : 'No date'}</small><span>${esc(j.text.slice(0, 400))}</span></button></li>`).join('')}</ul>${all.length > 12 && !ctx.allNotes ? `<button class="text start" data-act="allnotes">Show all ${all.length} notes</button>` : ''}` : ''}`];
   },
   enjoy(state, x, date, ctx) {
-    const f = a.fun(state, date), has = f && f.text, all = a.moments(state);
-    const book = all.length ? `<div class="line"><p class="lead">Your scrapbook</p><span class="of">${plural(all.length, 'moment')}</span></div><ul class="scraps">${all.slice(0, ctx.allFun ? 1e4 : 6).map(m => `<li><a href="#day/${m.id.slice(4)}/enjoy">${polaroid(m.text)}<small>${fmt(m.id.slice(4), { day: 'numeric', month: 'short' })}${a.MOODS[m.mood] ? `, ${a.MOODS[m.mood].toLowerCase()}` : ''}</small></a></li>`).join('')}</ul>${all.length > 6 && !ctx.allFun ? `<button class="text start" data-act="allfun">Show all ${all.length}</button>` : ''}` : '';
-    if (has && f.done) return ['Enjoyed', `<div class="today">${polaroid(f.text)}<div><p class="lead">One for the scrapbook. How was it?</p><div class="chips">${Object.entries(a.MOODS).map(([k, l]) => `<button data-act="mood" data-n="${k}" aria-pressed="${f.mood === k}">${l}</button>`).join('')}<button class="quiet" data-act="fundone">Not done yet</button></div></div></div>${book}`];
-    return [has ? 'You have a ticket' : 'Spin for something fun', `<div class="chips decks">${Object.entries(DECKS).filter(([k]) => k !== 'mine' || state.ideas?.items?.length).map(([k, [l]]) => `<button data-act="deck" data-n="${k}" data-k="d${k}" aria-pressed="${ctx.deck === k}">${l}</button>`).join('')}</div>
+    const f = a.fun(state, date), has = f && f.text, all = a.moments(state), mine = a.photosOn(state, date), today = date === ctx.now, when = m => `<small>${m.date ? fmt(m.date, { day: 'numeric', month: 'short' }) : ''}${a.MOODS[m.mood] ? `, ${a.MOODS[m.mood].toLowerCase()}` : ''}</small>`;
+    const shots = `<p class="lead">${today ? 'What did you do today?' : 'Photos from this day'}</p><ul class="scraps shots">${mine.map(p => `<li>${snap(p, ctx)}</button></li>`).join('')}<li><button class="addshot" data-act="addphoto" data-k="addphoto">${icon('M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z'.replaceAll('.500', '.5'))}<b>${mine.length ? 'Add another' : 'Add a photo'}</b>${mine.length ? '' : '<small>Something new, or anything you like</small>'}</button></li></ul>`;
+    const book = all.length ? `<div class="line"><p class="lead">Your scrapbook</p><span class="of">${plural(all.length, 'moment')}</span></div><ul class="scraps">${all.slice(0, ctx.funMax).map(m => `<li>${m.photo ? `${snap(m, ctx).replace('data-k="f', 'data-k="b')}${when(m)}</button>` : `<a href="#day/${m.date}/enjoy">${polaroid(m.text)}${when(m)}</a>`}</li>`).join('')}</ul>${all.length > ctx.funMax ? `<button class="text start" data-act="allfun">Show more</button>` : ''}` : '';
+    if (has && f.done) return ['Enjoyed', `${shots}<div class="today">${polaroid(f.text)}<div><p class="lead">One for the scrapbook. How was it?</p><div class="chips">${Object.entries(a.MOODS).map(([k, l]) => `<button data-act="mood" data-n="${k}" aria-pressed="${f.mood === k}">${l}</button>`).join('')}<button class="quiet" data-act="fundone">Not done yet</button></div></div></div>${book}`];
+    return [mine.length ? plural(mine.length, 'photo') : has ? 'You have a ticket' : 'Nothing yet', `${shots}<p class="lead">Need an idea?</p><div class="chips decks">${Object.entries(DECKS).filter(([k]) => k !== 'mine' || state.ideas?.items?.length).map(([k, [l]]) => `<button data-act="deck" data-n="${k}" data-k="d${k}" aria-pressed="${ctx.deck === k}">${l}</button>`).join('')}</div>
       <div class="ferris">${ferris(ctx.ride)}<button class="btn" data-act="spin" data-k="spin">${has ? 'Spin again' : 'Spin the wheel'}</button></div>
       <div class="ticket ${has ? 'won' : ''}"><label for="fun-in">${has ? 'Your ticket' : 'Or write your own ticket'}</label><input id="fun-in" class="pick" data-live maxlength="300" autocomplete="off" placeholder="One thing just for you" value="${esc(f?.text)}">${has ? '<button class="btn" data-act="fundone">I did it</button>' : ''}</div>${book}`];
   },
@@ -109,15 +112,15 @@ export function nextStep(state, k, date, ctx) {
   if (k === 'food') return a.value(state, 'water', date) < a.area(state, 'food').goal ? 'Water' : '';
   if (k === 'work') return date !== ctx.now || ctx.timer ? '' : '25 min focus';
   if (k === 'notes') return 'Write a note';
-  const f = a.fun(state, date); return !f?.text ? 'Surprise me' : f.done ? '' : 'I did it';
+  const f = a.fun(state, date); return f?.text && !f.done ? 'I did it' : a.progress(state, k, date) >= 1 ? '' : 'Add a photo';
 }
 const scene = { steps: () => `<span class="road"></span>${icon('M6 21V4M6 4c5-3 8 3 13 0v9c-5 3-8-3-13 0').replace('<svg', '<svg class="flag"')}<span class="walker">${PIC.steps}</span>`,
-  enjoy: f => `${PIC.enjoy}<span class="print ${f?.text ? f.done ? 'done' : 'wait' : ''}"><svg viewBox="0 0 120 84" aria-hidden="true"><path class="t2" d="M0 0h120v84H0z"/><circle class="t1" cx="84" cy="30" r="14"/><path class="t3" d="M0 62c22-24 42-22 62-4 18-12 38-12 58 4v22H0z"/><path class="t4" d="M0 74c30-14 80-14 120 0v10H0z"/></svg><span class="cap">${esc(f?.text || '')}</span></span>` };
+  enjoy: (f, p, ctx) => `${PIC.enjoy}<span class="print ${p || f?.done ? 'done' : f?.text ? 'wait' : ''}">${p ? photo(p, ctx) : ''}<svg ${p ? 'class="off"' : ''} viewBox="0 0 120 84" aria-hidden="true"><path class="t2" d="M0 0h120v84H0z"/><circle class="t1" cx="84" cy="30" r="14"/><path class="t3" d="M0 62c22-24 42-22 62-4 18-12 38-12 58 4v22H0z"/><path class="t4" d="M0 74c30-14 80-14 120 0v10H0z"/></svg><span class="cap">${esc(p ? p.text : f?.text || '')}</span></span>` };
 export function tiles(state, date, ctx) {
   return `<div class="tiles">${a.areas(state).map(x => { const k = a.keyOf(x), p = a.progress(state, k, date), [status] = body[k](state, x, date, ctx), next = nextStep(state, k, date, ctx), icn = k === 'notes' ? I.pen : k === 'enjoy' || next === 'Pick a day' ? '' : I.plus;
     const label = k === 'gym' && status === 'Pick a day' ? date < ctx.now ? 'No workout' : 'Nothing picked yet' : k === 'work' && ctx.timer ? `<span class="clock">${ctx.clock()}</span> left` : status;
     return `<div class="tile c${x.color} t-${k} ${p >= 1 ? 'full' : ''}" data-tile="${k}" data-p="${pct(p)}" data-pk="t-${k}"><a class="open" href="#day/${date}/${k}" data-k="tile-${k}"><span class="tname">${esc(x.name)}</span><span class="tstat">${label}</span></a>
-      <button class="scene" ${next ? `data-act="quick" data-key="${k}"` : `data-act="opensheet" data-key="${k}"`} tabindex="-1" aria-hidden="true">${scene[k] ? scene[k](a.fun(state, date)) : PIC[k]}</button>
+      <button class="scene" ${next ? `data-act="quick" data-key="${k}"` : `data-act="opensheet" data-key="${k}"`} tabindex="-1" aria-hidden="true">${scene[k] ? scene[k](a.fun(state, date), a.photosOn(state, date).at(-1), ctx) : PIC[k]}</button>
       ${next ? `<button class="pill" data-act="quick" data-key="${k}" data-k="q-${k}" aria-label="${esc(x.name)}: ${esc(next)}">${icn}<span>${esc(next)}</span></button>` : p >= 1 ? `<span class="pill donepill">${I.check}<span>Done</span></span>` : `<button class="pill" data-act="opensheet" data-key="${k}" data-k="q-${k}"><span>Open</span></button>`}</div>`; }).join('')}</div>`;
 }
 // How far along the year goal is.
@@ -136,16 +139,16 @@ export function progressPage(state, date, now, first) {
   const unit = a.area(state, 'gym')?.unit || 'kg', walked = past.map(d => a.value(state, 'steps', d)).filter(Boolean);
   const facts = [
     on('gym') && [past.filter(d => a.progress(state, 'gym', d) > 0).length, 'workouts'], on('steps') && [walked.length ? thousands(walked.reduce((p, q) => p + q, 0) / walked.length) : '0', 'average steps'],
-    on('work') && [hours(past.reduce((n, d) => n + a.focusMins(state, d), 0)), 'of focus'], on('enjoy') && [past.filter(d => a.fun(state, d)?.done).length, 'good moments'],
+    on('work') && [hours(past.reduce((n, d) => n + a.focusMins(state, d), 0)), 'of focus'], on('enjoy') && [past.filter(d => a.progress(state, 'enjoy', d) >= 1).length, 'fun days'],
   ].filter(Boolean);
   const names = [...new Map(c.all(state, 'gym').flatMap(g => g.exercises.filter(e => e.done && e.kg).map(e => [e.name.trim().toLowerCase(), e.name]))).values()];
   const lifts = names.map(n => ({ n, h: a.lifts(state, n) })).filter(l => l.h.length).sort((p, q) => q.h[0].date.localeCompare(p.h[0].date)).slice(0, 12);
-  const good = c.all(state, 'fun').filter(f => f.done && f.text).sort((p, q) => q.id.localeCompare(p.id)).slice(0, 8);
+  const good = a.moments(state).filter(m => m.text && m.date).slice(0, 8);
   return `<div class="facts">${facts.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     <div class="grid"><div class="gridhead"><span></span>${days.map(d => `<a href="#day/${d}" class="${d === now ? 'today' : ''}" aria-label="${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}">${fmt(d, { weekday: 'narrow' })}<b>${+d.slice(8)}</b></a>`).join('')}</div>
     ${list.map(x => { const k = a.keyOf(x), s = a.areaStreak(state, k, now); return `<div class="gridrow c${x.color}"><div><b>${esc(x.name)}</b><small>${s ? `${s} in a row` : 'No streak'}</small></div>${days.map(d => { const p = d > now ? null : a.progress(state, k, d), t = `${x.name}, ${fmt(d, { weekday: 'long' })}: ${d > now ? 'still to come' : p === null ? 'nothing due' : Math.round(p * 100) + '%'}`; return `<a href="#day/${d}" class="${p === null ? 'none' : p >= 1 ? 'full' : ''}" title="${esc(t)}" aria-label="${esc(t)}"><i data-p="${pct(p)}" data-pk="g${k}${d}"></i>${p >= 1 ? I.check : ''}</a>`; }).join('')}</div>`; }).join('')}</div>
     <div class="head"><h2>Your ${date.slice(0, 4)}</h2></div><div class="years">${list.map(x => { const k = a.keyOf(x); return `<a class="c${x.color}" href="#day/${now}/${k}"><b>${esc(x.name)}</b>${yearLine(state, k, date.slice(0, 4))}</a>`; }).join('')}</div>
     ${month(state, now)}
     <div class="two"><section><div class="head"><h2>Lifting</h2></div>${lifts.length ? `<ul class="rows">${lifts.map(({ n, h }) => { const best = Math.max(...h.map(e => e.kg)), start = h.at(-1).kg, diff = +(h[0].kg - start).toFixed(2); return `<li><span><b>${esc(n)}</b><small>Best ${kgText({ kg: best }, unit)}, ${plural(h.length, 'session')}</small></span><span><b>${kgText(h[0], unit)}</b><small>${h.length < 2 || !diff ? 'Same as the start' : `${diff > 0 ? 'Up' : 'Down'} ${Math.abs(diff)} ${unit} since the start`}</small></span></li>`; }).join('')}</ul>` : '<p class="empty">Add weights to your workouts and tick off sets. Your lifts will show up here.</p>'}</section>
-    <section><div class="head"><h2>Good moments</h2></div>${good.length ? `<ul class="rows">${good.map(f => `<li><span><b>${esc(f.text)}</b><small>${fmt(f.id.slice(4), { weekday: 'long', day: 'numeric', month: 'long' })}</small></span>${a.MOODS[f.mood] ? `<span><small>${a.MOODS[f.mood]}</small></span>` : ''}</li>`).join('')}</ul>` : '<p class="empty">Things you enjoyed will collect here.</p>'}</section></div>`;
+    <section><div class="head"><h2>Good moments</h2></div>${good.length ? `<ul class="rows">${good.map(f => `<li><span><b>${esc(f.text)}</b><small>${fmt(f.date, { weekday: 'long', day: 'numeric', month: 'long' })}</small></span>${a.MOODS[f.mood] ? `<span><small>${a.MOODS[f.mood]}</small></span>` : ''}</li>`).join('')}</ul>` : '<p class="empty">Things you enjoyed will collect here.</p>'}</section></div>`;
 }
