@@ -45,6 +45,9 @@ test('calories: everyday foods are known, in their usual spellings', () => {
   for (const t of ['2 idly', 'chapathi', 'bhindi fry', 'oreos', 'cherries', 'bread jam', 'veg puff', 'bisibelebath', 'chicken wrap', 'hash browns', 'meals', 'pani puri', 'meatballs', 'cold brew', 'sambar rice'])
     for (const x of readFood(t)) assert.ok(!x.guess && x.kcal > 0, t);
   assert.deepEqual(readFood('bhindi okra dondakay').map(x => x.name), ['bhindi', 'okra', 'dondakaya'], 'typed in a row, one with a slip');
+  assert.deepEqual(readFood('1 cup rice, 1 cup okra, 1 cup palak dal').map(x => [x.label, x.kcal]), [['1 cup rice', 205], ['1 cup okra', 140], ['1 cup palak dal', 180]]);
+  for (const t of ['tomato dal', 'methi dal', 'palak tomato dal', 'gongura pappu', 'beerakaya pappu', 'tomato chutney', 'cucumber raita', 'palak rice', 'onion dosa', 'mango juice', 'rice noodles', 'rice bowl', 'rice pudding', 'rice kheer', 'fried rice']) assert.equal(readFood(t).length, 1, t);
+  for (const t of ['rice dal', 'dal roti', 'bhindi roti', 'rice sambar', 'rice palak tomato dal', 'rice chicken curry', 'chapathi egg curry', 'roti paneer curry', 'palak, dal', 'palak 1 cup dal']) assert.equal(readFood(t).length, 2, t);
   assert.equal(kcal('dal roti'), 285);
   assert.equal(kcal('idli vada'), 195);
   assert.equal(kcal('dondakaya fry'), 110, 'a fry is not french fries');

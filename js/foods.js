@@ -60,7 +60,7 @@ pickle|achar;20;15;tbsp
 rice|white rice|steamed rice|boiled rice;205;160;cup
 brown rice;215;195;cup
 *fried rice|egg fried rice|veg fried rice|chicken fried rice;330;200;cup
-*jeera rice|lemon rice|tamarind rice|pulihora|tomato rice|coconut rice;270;180;cup
+*jeera rice|palak rice|methi rice|carrot rice|onion rice|mushroom rice|beetroot rice|pudina rice|lemon rice|tamarind rice|pulihora|tomato rice|coconut rice;270;180;cup
 *curd rice;230;220;cup
 *pulao|pulav|pilaf;270;190;cup
 *biryani|chicken biryani|mutton biryani;400;230;cup
@@ -122,7 +122,7 @@ fries;365;117;
 *alfredo|carbonara|white sauce pasta;500;260;cup
 *lasagna;400;250;
 *mac n cheese;450;230;cup
-*noodle|hakka noodle|chow mein;330;220;cup
+*noodle|rice noodle|rice vermicelli|hakka noodle|chow mein;330;220;cup
 *instant noodle|maggi|ramen noodle;320;75;
 *ramen;500;500;bowl
 *pho;420;500;bowl
@@ -241,7 +241,7 @@ gulab jamun;150;50;
 jalebi;150;40;
 laddu|ladoo;180;40;
 rasgulla|rasmalai;130;60;
-kheer|payasam|double ka meetha|qubani ka meetha|shahi tukda;250;180;cup
+kheer|payasam|rice kheer|rice payasam|double ka meetha|qubani ka meetha|shahi tukda;250;180;cup
 halwa;300;120;
 barfi|burfi|kaju katli;100;25;
 falafel;57;17;
@@ -370,7 +370,7 @@ pretzel|soft pretzel;380;120;
 churro;120;40;
 scone|danish|pastry|cinnamon roll|cinnamon bun|pain au chocolat|turnover;350;100;
 tiramisu|mousse|chocolate mousse|creme brulee|panna cotta;350;130;
-pudding|custard;160;130;cup
+pudding|custard|rice pudding;160;130;cup
 macaron;75;18;
 marshmallow;23;7;
 gummy|gummy bear|skittle|m m;8;2.5;
@@ -431,10 +431,16 @@ export const foodKey = t => tokens(t).join(' ');
 const UNITS = new Set([...Object.keys(CUPS), ...PLAIN, ...Object.keys(SAME)].map(root));
 const unitOf = w => { const u = [...Object.keys(CUPS), ...PLAIN, ...Object.keys(SAME)].find(x => root(x) === w); return SAME[u] || u; };
 
+// Cooked into these, a vegetable is part of the dish: "palak dal" is one dal, while "rice dal" is two foods.
+const BASE = new Set(['dal', 'moong dal', 'pappu', 'sambar', 'rasam', 'raita', 'chutney', 'pickle', 'idli', 'dosa', 'rava dosa', 'uttapam', 'upma', 'poha', 'chapati', 'jowar roti', 'puri', 'naan', 'vada', 'dhokla', 'thepla', 'pesarattu', 'juice']);
+const MIXED_IN = new Set(['spinach', 'saag', 'tomato', 'onion', 'potato', 'carrot', 'cabbage', 'cauliflower', 'bottle gourd', 'bitter gourd', 'drumstick', 'beetroot', 'radish', 'pea', 'mushroom', 'mango', 'aam', 'lemon', 'coconut', 'peanut', 'cucumber', 'corn', 'broccoli', 'veg', 'dondakaya', 'chikkudukaya', 'aratikaya', 'green bean', 'brinjal', 'ragi', 'millet', 'oat', 'apple', 'pineapple', 'grape', 'pomegranate', 'watermelon', 'guava', 'papaya', 'sweet potato']);
+const STAPLE = new Set(['rice', 'brown rice', 'chawal', 'chapati', 'jowar roti', 'naan', 'puri', 'idli', 'dosa', 'paratha']); // eaten beside a dish, so always counted
+const partOf = (x, f) => !x.dish && !STAPLE.has(x.main) && (f.dish || (BASE.has(f.main) && MIXED_IN.has(x.main)));
+
 const FOODS = new Map();
 for (const line of TABLE.trim().split('\n')) {
   const [names, kcal, grams, unit] = line.split(';'), all = names.replace('*', '').split('|');
-  for (const n of all) FOODS.set(foodKey(n), { name: n, kcal: +kcal, grams: +grams, unit, dish: names[0] === '*' });
+  for (const n of all) FOODS.set(foodKey(n), { name: n, kcal: +kcal, grams: +grams, unit, dish: names[0] === '*', main: all[0] });
 }
 // One letter out is still the same food: "bananna", "avacado".
 function near(key) {
@@ -484,8 +490,8 @@ export function readFood(text, mine = {}, typing = false) {
       for (; len > 0; len--) { f = get(ws.slice(i, i + len).join(' ')); if (f) break; }
       if (f) {
         if (no) no = false;
-        else { let own = ws.slice(i, i + len).join(' '); while (f.dish && n === null && !unit && found.length && !found.at(-1).f.dish && found.at(-1).end === i) { const was = found.pop(); ({ n, unit } = was); size *= was.size; f = { ...f, name: `${was.f.name} ${f.name}` }; own = `${was.key} ${own}`; } // "3 chicken tacos" is three tacos
-          found.push({ f, key: own, n, unit, size, end: i + len }); }
+        else { let own = ws.slice(i, i + len).join(' '), at = i; while (n === null && !unit && found.length && found.at(-1).end === at && partOf(found.at(-1).f, f) && (at === i || MIXED_IN.has(found.at(-1).f.main))) { const was = found.pop(); ({ n, unit } = was); size *= was.size; at = was.at; f = { ...f, name: `${was.f.name} ${f.name}` }; own = `${was.key} ${own}`; } // "3 chicken tacos" is three tacos
+          found.push({ f, key: own, n, unit, size, at, end: i + len }); }
         reset(); i += len; continue;
       }
       const w = ws[i++];
