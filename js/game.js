@@ -4,22 +4,22 @@ import { all, addDays, isDate } from './core.js';
 import * as a from './areas.js';
 
 // What each level brings to the town.
-export const UNLOCKS = { 2: 'A hot-air balloon', 3: 'A cat by the cottage', 4: 'Blossom on the trees', 5: 'String lights', 6: 'A pond with a duck', 7: 'A rainbow', 8: 'Paper lanterns in the sky' };
+export const UNLOCKS = { 2: 'A hot-air balloon', 3: 'A cat by the library', 4: 'Blossom on the trees', 5: 'String lights', 6: 'A pond with a duck', 7: 'A rainbow', 8: 'Paper lanterns in the sky' };
 // Year goals: [starting target, what is counted]
-export const YEAR = { gym: [150, 'workouts'], steps: [2500000, 'steps'], food: [200, 'full food days'], work: [250, 'hours of focus'], personal: [200, 'tasks finished'], enjoy: [150, 'fun things'] };
+export const YEAR = { gym: [150, 'workouts'], steps: [2500000, 'steps'], food: [200, 'full food days'], work: [250, 'hours of focus'], notes: [150, 'notes written'], enjoy: [150, 'fun things'] };
 
 // Up to 10 points an area each day, and 10 more for finishing three or more areas with nothing left.
 export function dayPoints(state, date) {
   const s = a.score(state, date);
   return a.areas(state).reduce((n, x) => n + Math.round((a.progress(state, a.keyOf(x), date) || 0) * 10), 0) + (s.total >= 3 && s.done === s.total ? 10 : 0);
 }
-const DATED = new Set(['steps', 'water', 'meal', 'gym', 'fun', 'tick']);
+const DATED = new Set(['steps', 'water', 'meal', 'gym', 'fun', 'tick', 'note']);
 // Splits the planner into one small state per day, so working out a day never reads the whole history.
 export function byDay(state) {
   const base = {}, days = new Map();
   for (const r of Object.values(state)) {
-    if (r.deleted || r.type === 'note' || r.type === 'habit') continue;
-    const d = DATED.has(r.type) ? r.id.match(/\d{4}-\d\d-\d\d/)?.[0] : r.type === 'focus' || (r.type === 'task' && !r.repeat) ? r.date || '-' : '';
+    if (r.deleted || r.type === 'habit') continue;
+    const d = DATED.has(r.type) ? r.id.match(/\d{4}-\d\d-\d\d/)?.[0] : r.type === 'focus' || r.type === 'jot' || (r.type === 'task' && !r.repeat) ? r.date || '-' : '';
     if (!d) { base[r.id] = r; continue; }
     if (!days.has(d)) days.set(d, []);
     days.get(d).push(r);
@@ -62,7 +62,5 @@ export function yearCount(state, key, year) {
   if (key === 'food') return sum('water', r => mine(day(r)) && a.progress(state, 'food', day(r)) >= 1 ? 1 : 0);
   if (key === 'work') return Math.floor(sum('focus', r => mine(r.date) ? r.mins : 0) / 60);
   if (key === 'enjoy') return sum('fun', r => r.done && mine(day(r)) ? 1 : 0);
-  const personal = t => t && !t.deleted && t.type === 'task' && t.list !== a.WORK;
-  return sum('task', t => personal(t) && !t.repeat && t.done && mine(t.date || new Date(t.updatedAt).toISOString()) ? 1 : 0)
-    + sum('tick', r => { const d = r.id.slice(-10); return r.value === 'done' && mine(d) && personal(state[r.id.slice(5, -11)]) ? 1 : 0; });
+  return a.notes(state).filter(n => mine(n.date)).length;
 }

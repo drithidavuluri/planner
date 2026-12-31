@@ -2,6 +2,8 @@
 import * as c from './core.js';
 import * as a from './areas.js';
 import * as g from './game.js';
+import { sumFood } from './foods.js';
+import { DECKS, kindOf, art } from './fun.js';
 import { PIC } from './pictures.js';
 import { esc, icon, I, fmt, time, plural } from './ui.js';
 
@@ -10,7 +12,7 @@ export const AI = {
   steps: icon('M8 3c2 0 3 2 3 4.5S10 12 8 12 5.5 9.5 5.5 7.5 6 3 8 3zM6 15h4v2a2 2 0 0 1-4 0zM16 7c2 0 2.5 2.5 2.5 4.5S18 16 16 16s-3-2-3-4.5S14 7 16 7zM14 19h4v1a2 2 0 0 1-4 0z'),
   food: icon('M5 3v6a3 3 0 0 0 6 0V3M8 3v18M18 21V3c-2.5 1-4 4-4 7v3h4'),
   work: icon('M4 8h16v11H4zM9 8V5h6v3M4 13h16'),
-  personal: icon('M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5'),
+  notes: icon('M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h5'),
   enjoy: icon('M12 3l2.6 5.6 6 .7-4.5 4.1 1.3 6.1L12 16.4 6.6 19.5l1.3-6.1L3.4 9.3l6-.7z'),
 };
 export const kgText = (x, unit) => x.kg ? `${+x.kg.toFixed(2)} ${unit}` : 'Body weight';
@@ -27,20 +29,41 @@ function month(state, now) {
     return `<a href="#day/${d}" title="${t}" aria-label="${t}"><span><i data-p="${v.toFixed(4)}" data-pk="m${d}"></i></span><small>${+d.slice(8)}</small></a>`; }).join('')}</div>`;
 }
 
+const polaroid = text => `<span class="polaroid"><svg viewBox="-60 -42 120 84" aria-hidden="true"><path class="t2" d="M-60-42H60V42H-60z"/><g transform="scale(1.15)">${art(kindOf(text))}</g></svg><span>${esc(text)}</span></span>`;
+// Eight cabins, one idea in each. The first one is drawn at the top; app.js turns the wheel.
+export const cabinAt = (i, turn) => { const r = (i * 45 + turn - 90) * Math.PI / 180; return `translate(${(150 + 96 * Math.cos(r)).toFixed(2)} ${(134 + 96 * Math.sin(r)).toFixed(2)})`; };
+const ferris = ideas => `<svg id="ferris" viewBox="0 0 300 282" aria-hidden="true"><path class="t3" d="M144 134h12l46 136h-13L150 160l-39 110H98z"/><path class="t4" d="M76 268h148v8H76z"/><g id="spokes">${[0, 45, 90, 135].map(d => `<path class="fline" transform="rotate(${d} 150 134)" d="M150 38v192"/>`).join('')}<circle class="fring" cx="150" cy="134" r="96"/><circle class="fline" cx="150" cy="134" r="46"/></g><circle class="t4" cx="150" cy="134" r="12"/><circle class="t1" cx="150" cy="134" r="5"/>
+  ${ideas.map((t, i) => `<g class="cabin" transform="${cabinAt(i, 0)}"><circle class="t2" r="27"/><circle class="cabring" r="27"/><g transform="scale(.62)">${art(kindOf(t))}</g></g>`).join('')}<path class="t4" d="M141 0h18l-9 9z"/></svg>`;
+// The calories line, and what was understood in each meal. Also redrawn by app.js as you type.
+export const kcalLine = (state, date, typed = {}) => {
+  const n = Object.keys(a.MEALS).reduce((t, m) => t + sumFood(a.eaten(state, typed[m] ?? a.meal(state, date, m))), 0), of = a.area(state, 'food')?.kcal;
+  return `<b>${thousands(n)}</b><span>kcal${date === c.today() ? ' today' : ''}${of ? `, of about ${thousands(of)}` : ''}</span>`;
+};
+export const eatenLine = (state, text) => { const xs = a.eaten(state, text); return xs.map(x => {
+  const inner = `<span>${esc(x.label)}</span><b>${x.kcal === null ? 'Add calories' : x.kcal}</b>`;
+  return x.said ? `<span class="bite">${inner}</span>` : `<button type="button" class="bite ${x.kcal === null ? 'ask' : ''}" data-act="bite" data-food="${esc(x.key)}" data-name="${esc(x.name)}" data-kcal="${x.each ?? ''}" data-grams="${x.grams || ''}" data-unit="${esc(x.unit || '')}" aria-label="${esc(x.label)}, ${x.kcal === null ? 'not known, add its calories' : `${x.kcal} calories, change`}">${inner}</button>`; }).join('') + (xs.length > 1 && xs.some(x => x.kcal) ? `<span class="bitesum">${thousands(sumFood(xs))} kcal</span>` : ''); };
+
 /* ---------- cards ---------- */
 const body = {
   gym(state, x, date, ctx) {
-    const w = a.workout(state, date), sets = w.exercises.reduce((n, e) => n + e.sets, 0), done = w.exercises.reduce((n, e) => n + e.done, 0);
-    if (!w.exercises.length) {
-      const plans = [1, 2, 3, 4, 5, 6, 0].map(d => [d, a.plan(state, d)]).filter(([, p]) => p.exercises.length);
-      return ['Rest day', `<p class="lead">Nothing planned. Recover well.</p><div class="chips">${plans.map(([d, p]) => `<button data-act="train" data-dow="${d}">Do ${esc(p.name || 'workout')} today</button>`).join('')}<button data-act="workout" data-target="gym:${date}">Build a workout</button>${w.logged ? '<button data-act="cleargym">Back to plan</button>' : ''}</div>`];
+    const w = a.workout(state, date), sets = w.exercises.reduce((n, e) => n + e.sets, 0), done = w.exercises.reduce((n, e) => n + e.done, 0), ss = a.splits(state);
+    const week = `<div class="gymweek">${c.weekDays(date, ctx.first).map(d => { const y = a.workout(state, d), p = a.progress(state, 'gym', d) || 0, t = `${fmt(d, { weekday: 'long' })}: ${y.picked ? y.title : 'nothing picked'}`;
+      return `<a href="#day/${d}/gym" class="${d === date ? 'sel' : ''} ${y.picked ? p >= 1 ? 'did' : 'set' : ''}" aria-label="${esc(t)}" title="${esc(t)}"><span>${fmt(d, { weekday: 'narrow' })}</span><b>${y.picked ? p >= 1 ? I.check : y.no || '+' : ''}</b><small>${y.picked ? y.no ? `Day ${y.no}` : 'Extra' : ''}</small></a>`; }).join('')}</div>`;
+    if (!w.picked) {
+      const next = a.nextSplit(state, date);
+      return ['Pick a day', `${week}<p class="lead">What are you training${date === ctx.now ? ' today' : ''}?</p><ul class="picks">${ss.map((s, i) => { const last = a.lastTrained(state, s.id, date), n = s.exercises.length;
+        return `<li><button class="pickday" data-act="${n ? 'train' : 'workout'}" ${n ? `data-id="${esc(s.id)}"` : `data-target="${esc(s.id)}"`} data-k="p${esc(s.id)}"><i>${i + 1}</i><span><b>Day ${i + 1}${s.name ? `, ${esc(s.name)}` : ''}${s.id === next && n ? '<em>Next up</em>' : ''}</b><small>${n ? esc(s.exercises.map(e => e.name).join(', ')) : 'Empty. Tap to add exercises'}</small>${last ? `<small>Last done ${fmt(last, { weekday: 'short', day: 'numeric', month: 'short' })}</small>` : ''}</span></button>
+          <button class="ib" data-act="workout" data-target="${esc(s.id)}" aria-label="Edit Day ${i + 1}">${I.pen}</button></li>`; }).join('')}
+        <li><button class="pickday free" data-act="freeday"><i>${ss.length + 1}</i><span><b>Day ${ss.length + 1}, your choice</b><small>Nothing planned. Add exercises as you go.</small></span></button></li></ul>
+        <button class="text start" data-act="workout" data-target="split:new">Add another fixed day</button>`];
     }
-    return [done === sets ? 'Workout done' : `${done} of ${sets} sets`, `<div class="line"><p class="lead">${esc(w.name || 'Workout')}</p><button class="text" data-act="workout" data-target="gym:${date}">Edit</button></div>
-      <ul class="lifts">${w.exercises.map((e, i) => { const last = a.lifts(state, e.name, date)[0];
+    return [!sets ? 'Add your first exercise' : done === sets ? 'Workout done' : `${done} of ${sets} sets`, `${week}<div class="line"><p class="lead">${esc(w.title)}</p><button class="text" data-act="cleargym">Pick another day</button></div>
+      ${sets ? `<ul class="lifts">${w.exercises.map((e, i) => { const last = a.lifts(state, e.name, date)[0];
         return `<li><div><b>${esc(e.name)}</b><small>${last ? `Last time ${kgText(last, x.unit)}` : 'First time'}</small></div>
         <div class="kg"><button data-act="kg" data-i="${i}" data-n="-1" aria-label="Less weight for ${esc(e.name)}">${I.minus}</button><span>${kgText(e, x.unit)}</span><button data-act="kg" data-i="${i}" data-n="1" aria-label="More weight for ${esc(e.name)}">${I.plus}</button></div>
-        <div class="sets">${Array.from({ length: e.sets }, (_, n) => `<button data-act="set" data-i="${i}" data-n="${n + 1}" data-k="set${i}-${n}" aria-pressed="${n < e.done}" aria-label="${esc(e.name)}, set ${n + 1}, ${e.reps} reps">${e.reps}</button>`).join('')}</div></li>`; }).join('')}</ul>
-      ${done ? '' : '<button class="text" data-act="restday">Rest today instead</button>'}`];
+        <div class="sets">${Array.from({ length: e.sets }, (_, n) => `<button data-act="set" data-i="${i}" data-n="${n + 1}" data-k="set${i}-${n}" aria-pressed="${n < e.done}" aria-label="${esc(e.name)}, set ${n + 1}, ${e.reps} reps">${e.reps}</button>`).join('')}<button class="drop" data-act="exdrop" data-i="${i}" aria-label="Remove ${esc(e.name)}">${I.close}</button></div></li>`; }).join('')}</ul>` : ''}
+      <form class="addex" data-addex><input id="ex-name" name="name" maxlength="100" placeholder="Add an exercise" aria-label="Exercise to add" list="exknown" autocomplete="off"><label><input name="sets" inputmode="numeric" maxlength="2" value="3" aria-label="Sets"><span>sets</span></label><label><input name="reps" inputmode="numeric" maxlength="3" value="10" aria-label="Reps"><span>reps</span></label><button aria-label="Add exercise">${I.plus}</button></form><datalist id="exknown">${a.exerciseNames(state).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      ${w.no ? `<p class="hint">What you change here is only for this day.</p>` : ''}<div class="row"><button class="text" data-act="workout" data-target="gym:${date}">Edit sets and reps</button>${w.no ? `<button class="text" data-act="workout" data-target="${esc(w.split)}">Change Day ${w.no} for good</button>` : sets ? '<button class="text" data-act="keepday">Save as a fixed day</button>' : ''}</div>`];
   },
   steps(state, x, date, ctx) {
     const v = a.value(state, 'steps', date), left = x.goal - v, days = Array.from({ length: 7 }, (_, i) => c.addDays(date, i - 6)), top = Math.max(x.goal * 1.15, ...days.map(d => a.value(state, 'steps', d)));
@@ -51,24 +74,29 @@ const body = {
   food(state, x, date, ctx) {
     const w = a.value(state, 'water', date), n = Math.min(20, Math.max(1, x.goal)), meals = Object.keys(a.MEALS).filter(m => m !== 'snacks' && a.meal(state, date, m)).length;
     const seen = [...new Set(c.all(state, 'meal').sort((p, q) => q.updatedAt - p.updatedAt).map(m => m.text).filter(Boolean))].slice(0, 30);
-    return [meals === 3 ? `${w} of ${n} water` : `${meals} of 3 meals`, `${Object.entries(a.MEALS).map(([m, l]) => `<label class="meal"><span>${l}</span><input id="meal-${m}" data-meal="${m}" data-live list="mealsseen" maxlength="300" autocomplete="off" placeholder="${m === 'snacks' ? 'Anything in between' : 'What did you have?'}" value="${esc(a.meal(state, date, m))}"></label>`).join('')}<datalist id="mealsseen">${seen.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+    const all = a.calories(state, date);
+    return [all ? `${thousands(all)} kcal` : meals === 3 ? `${w} of ${n} water` : `${meals} of 3 meals`, `<div class="kcal" id="kcal">${kcalLine(state, date)}</div>${Object.entries(a.MEALS).map(([m, l]) => `<div class="mealbox"><label class="meal"><span>${l}</span><input id="meal-${m}" data-meal="${m}" data-live list="mealsseen" maxlength="300" autocomplete="off" placeholder="${m === 'snacks' ? 'Anything in between' : m === 'breakfast' ? '2 eggs, toast, coffee' : 'What did you have?'}" value="${esc(a.meal(state, date, m))}"></label><div class="eaten" data-eaten="${m}">${eatenLine(state, a.meal(state, date, m))}</div></div>`).join('')}<datalist id="mealsseen">${seen.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+      <p class="hint">Estimates for usual portions. Amounts help: 200g rice, 2 slices pizza. Tap a food to set your own number.</p>
       <p class="sublabel">Water</p><div class="glasses">${Array.from({ length: n }, (_, i) => `<button data-act="water" data-n="${i + 1}" data-k="g${i}" aria-pressed="${i < w}" aria-label="Water, glass ${i + 1}"><svg viewBox="0 0 24 28" aria-hidden="true"><path class="wet" d="M5.3 9h13.4L17.5 25h-11z"/><path d="M4 2h16l-2.5 23.5h-11z"/></svg></button>`).join('')}</div>`];
   },
   work(state, x, date, ctx) {
-    const m = a.focusMins(state, date), ts = a.tasksIn(state, 'work', date), done = ts.filter(t => c.isDone(state, t, date)).length;
+    const m = a.focusMins(state, date), ts = c.tasksOn(state, date), done = ts.filter(t => c.isDone(state, t, date)).length;
     const status = ts.length ? `${done} of ${ts.length} done` : m ? `${hours(m)} focused` : a.progress(state, 'work', date) === null ? 'Day off' : 'Nothing yet';
-    return [status, `${ts.length ? ctx.taskList(ts, date) : ''}${addForm('work', 'Add a work task')}
+    return [status, `${ts.length ? ctx.taskList(ts, date) : ''}${addForm('work', 'Add a task')}
       ${date === ctx.now ? `<div class="focus ${ctx.timer ? 'running' : ''}"><div><b class="clock">${ctx.timer ? ctx.clock() : 'Focus'}</b><small>${m ? `${hours(m)} today` : 'No sessions yet today'}${x.goal ? `, goal ${hours(x.goal)}` : ''}</small></div>${ctx.timer ? '<button class="btn" data-act="stopfocus">Stop</button>' : `<div class="chips">${[15, 25, 50].map(n => `<button data-act="startfocus" data-n="${n}">${n} min</button>`).join('')}</div>`}</div>` : m ? `<p class="sublabel">${hours(m)} of focus time</p>` : ''}`];
   },
-  personal(state, x, date, ctx) {
-    const ts = a.tasksIn(state, 'personal', date), done = ts.filter(t => c.isDone(state, t, date)).length;
-    return [ts.length ? `${done} of ${ts.length} done` : 'Nothing planned', `${ts.length ? ctx.taskList(ts, date) : ''}${addForm('personal', 'Add errands, bills, calls')}`];
+  notes(state, x, date, ctx) {
+    const all = a.notes(state), n = all.filter(j => j.date === date).length;
+    return [n ? plural(n, 'note') + (date === ctx.now ? ' today' : ' that day') : date === ctx.now ? 'Nothing written yet' : 'Nothing written', `<form class="write" data-write><textarea id="jot" rows="3" maxlength="100000" placeholder="Write anything: an idea, a plan, how today went" aria-label="New note">${esc(ctx.draft)}</textarea><button class="btn">Save note</button></form>
+      ${all.length ? `<ul class="notelist">${all.slice(0, ctx.allNotes ? 1e4 : 12).map(j => `<li><button data-act="note" data-id="${esc(j.id)}" data-k="n${esc(j.id)}"><small>${j.pin ? 'Pinned, ' : ''}${j.date ? fmt(j.date, { weekday: 'short', day: 'numeric', month: 'short', ...(j.date.slice(0, 4) !== ctx.now.slice(0, 4) ? { year: 'numeric' } : {}) }) : 'No date'}</small><span>${esc(j.text.slice(0, 400))}</span></button></li>`).join('')}</ul>${all.length > 12 && !ctx.allNotes ? `<button class="text start" data-act="allnotes">Show all ${all.length} notes</button>` : ''}` : ''}`];
   },
   enjoy(state, x, date, ctx) {
-    const f = a.fun(state, date), has = f && f.text;
-    if (has && f.done) return ['Enjoyed', `<p class="pick">${esc(f.text)}</p><p class="sublabel">How was it?</p><div class="chips">${Object.entries(a.MOODS).map(([k, l]) => `<button data-act="mood" data-n="${k}" aria-pressed="${f.mood === k}">${l}</button>`).join('')}<button class="quiet" data-act="fundone">Not done yet</button></div>`];
-    return [has ? 'Looking forward to it' : 'Pick one thing', `<label class="vh" for="fun-in">One thing to enjoy</label><input id="fun-in" class="pick" data-live maxlength="300" autocomplete="off" placeholder="One thing just for you" value="${esc(f?.text)}">
-      <div class="chips"><button data-act="surprise">${has ? 'Something else' : 'Surprise me'}</button>${has ? '<button class="solid" data-act="fundone">I did it</button>' : ''}</div>`];
+    const f = a.fun(state, date), has = f && f.text, all = a.moments(state);
+    const book = all.length ? `<div class="line"><p class="lead">Your scrapbook</p><span class="of">${plural(all.length, 'moment')}</span></div><ul class="scraps">${all.slice(0, ctx.allFun ? 1e4 : 6).map(m => `<li><a href="#day/${m.id.slice(4)}/enjoy">${polaroid(m.text)}<small>${fmt(m.id.slice(4), { day: 'numeric', month: 'short' })}${a.MOODS[m.mood] ? `, ${a.MOODS[m.mood].toLowerCase()}` : ''}</small></a></li>`).join('')}</ul>${all.length > 6 && !ctx.allFun ? `<button class="text start" data-act="allfun">Show all ${all.length}</button>` : ''}` : '';
+    if (has && f.done) return ['Enjoyed', `<div class="today">${polaroid(f.text)}<div><p class="lead">One for the scrapbook. How was it?</p><div class="chips">${Object.entries(a.MOODS).map(([k, l]) => `<button data-act="mood" data-n="${k}" aria-pressed="${f.mood === k}">${l}</button>`).join('')}<button class="quiet" data-act="fundone">Not done yet</button></div></div></div>${book}`];
+    return [has ? 'You have a ticket' : 'Spin for something fun', `<div class="chips decks">${Object.entries(DECKS).filter(([k]) => k !== 'mine' || state.ideas?.items?.length).map(([k, [l]]) => `<button data-act="deck" data-n="${k}" data-k="d${k}" aria-pressed="${ctx.deck === k}">${l}</button>`).join('')}</div>
+      <div class="ferris">${ferris(ctx.ride)}<button class="btn" data-act="spin" data-k="spin">${has ? 'Spin again' : 'Spin the wheel'}</button></div>
+      <div class="ticket ${has ? 'won' : ''}"><label for="fun-in">${has ? 'Your ticket' : 'Or write your own ticket'}</label><input id="fun-in" class="pick" data-live maxlength="300" autocomplete="off" placeholder="One thing just for you" value="${esc(f?.text)}">${has ? '<button class="btn" data-act="fundone">I did it</button>' : ''}</div>${book}`];
   },
 };
 const addForm = (k, label) => `<form class="add" data-add="${k}"><input id="add-${k}" name="title" placeholder="${label}" aria-label="${label}" autocomplete="off" maxlength="500"><button aria-label="Add">${I.plus}</button></form>`;
@@ -76,18 +104,18 @@ const addForm = (k, label) => `<form class="add" data-add="${k}"><input id="add-
 // Tiles. The picture is the button: tapping it does the next small thing (a set, 500 steps, a glass of water).
 // Tapping anywhere else on the tile opens its sheet, where everything for that area lives.
 export function nextStep(state, k, date, ctx) {
-  if (k === 'gym') { const x = a.workout(state, date).exercises.find(e => e.done < e.sets); return x ? 'Next set' : ''; }
+  if (k === 'gym') { const w = a.workout(state, date); return !w.picked ? 'Pick a day' : !w.exercises.length ? 'Add exercise' : w.exercises.some(e => e.done < e.sets) ? 'Next set' : ''; }
   if (k === 'steps') return '500 steps';
   if (k === 'food') return a.value(state, 'water', date) < a.area(state, 'food').goal ? 'Water' : '';
   if (k === 'work') return date !== ctx.now || ctx.timer ? '' : '25 min focus';
-  if (k === 'personal') return a.tasksIn(state, 'personal', date).find(t => !c.isDone(state, t, date))?.title || '';
+  if (k === 'notes') return 'Write a note';
   const f = a.fun(state, date); return !f?.text ? 'Surprise me' : f.done ? '' : 'I did it';
 }
 const scene = { steps: () => `<span class="road"></span>${icon('M6 21V4M6 4c5-3 8 3 13 0v9c-5 3-8-3-13 0').replace('<svg', '<svg class="flag"')}<span class="walker">${PIC.steps}</span>`,
   enjoy: f => `${PIC.enjoy}<span class="print ${f?.text ? f.done ? 'done' : 'wait' : ''}"><svg viewBox="0 0 120 84" aria-hidden="true"><path class="t2" d="M0 0h120v84H0z"/><circle class="t1" cx="84" cy="30" r="14"/><path class="t3" d="M0 62c22-24 42-22 62-4 18-12 38-12 58 4v22H0z"/><path class="t4" d="M0 74c30-14 80-14 120 0v10H0z"/></svg><span class="cap">${esc(f?.text || '')}</span></span>` };
 export function tiles(state, date, ctx) {
-  return `<div class="tiles">${a.areas(state).map(x => { const k = a.keyOf(x), p = a.progress(state, k, date), [status] = body[k](state, x, date, ctx), next = nextStep(state, k, date, ctx), icn = k === 'personal' ? I.check : k === 'enjoy' ? '' : I.plus;
-    const label = k === 'work' && ctx.timer ? `<span class="clock">${ctx.clock()}</span> left` : status;
+  return `<div class="tiles">${a.areas(state).map(x => { const k = a.keyOf(x), p = a.progress(state, k, date), [status] = body[k](state, x, date, ctx), next = nextStep(state, k, date, ctx), icn = k === 'notes' ? I.pen : k === 'enjoy' || next === 'Pick a day' ? '' : I.plus;
+    const label = k === 'gym' && status === 'Pick a day' ? date < ctx.now ? 'No workout' : 'Nothing picked yet' : k === 'work' && ctx.timer ? `<span class="clock">${ctx.clock()}</span> left` : status;
     return `<div class="tile c${x.color} t-${k} ${p >= 1 ? 'full' : ''}" data-tile="${k}" data-p="${pct(p)}" data-pk="t-${k}"><a class="open" href="#day/${date}/${k}" data-k="tile-${k}"><span class="tname">${esc(x.name)}</span><span class="tstat">${label}</span></a>
       <button class="scene" ${next ? `data-act="quick" data-key="${k}"` : `data-act="opensheet" data-key="${k}"`} tabindex="-1" aria-hidden="true">${scene[k] ? scene[k](a.fun(state, date)) : PIC[k]}</button>
       ${next ? `<button class="pill" data-act="quick" data-key="${k}" data-k="q-${k}" aria-label="${esc(x.name)}: ${esc(next)}">${icn}<span>${esc(next)}</span></button>` : p >= 1 ? `<span class="pill donepill">${I.check}<span>Done</span></span>` : `<button class="pill" data-act="opensheet" data-key="${k}" data-k="q-${k}"><span>Open</span></button>`}</div>`; }).join('')}</div>`;

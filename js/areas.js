@@ -1,17 +1,20 @@
 // The six focus areas: what is logged for each day, and how full each one is. Pure logic, no DOM.
 //
-//   gym:DATE    the workout for a day     plan:0..6      the usual workout for each weekday
+//   gym:DATE    the workout for a day     split:ID       a fixed gym day (Day 1, Day 2...), picked on any date
+//   food:KEY    calories you set yourself for a food
 //   steps:DATE  water:DATE                meal:DATE:lunch
 //   focus:ID    one finished focus session                fun:DATE   the enjoyable thing for a day
 //   vibe:DATE  how the day feels
-// Work and Personal are made of ordinary tasks: Work is the Work list, Personal is everything else.
+//   note:DATE  the first note of a day    jot:ID     any other note
+// Personal work is made of ordinary tasks, whatever list they are in, plus focus time.
 import { all, dow, addDays, tasksOn, isDone } from './core.js';
+import { readFood, sumFood } from './foods.js';
 
-export const KEYS = ['gym', 'steps', 'food', 'work', 'personal', 'enjoy'];
+export const KEYS = ['gym', 'steps', 'food', 'work', 'notes', 'enjoy'];
 export const MEALS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snacks: 'Snacks' };
 export const MOODS = { ok: 'It was OK', good: 'Good', great: 'Loved it' };
 export const VIBES = { soft: 'Soft', focused: 'Locked in', glowing: 'Glowing', tired: 'Low battery', chaotic: 'Chaotic' };
-export const WORK = 'list:work', PERSONAL = 'list:personal';
+export const WORK = 'list:work';
 
 const live = (state, id) => { const r = state[id]; return r && !r.deleted ? r : null; };
 export const area = (state, key) => live(state, 'area:' + key);
@@ -22,8 +25,16 @@ export const value = (state, kind, date) => live(state, `${kind}:${date}`)?.valu
 export const meal = (state, date, m) => live(state, `meal:${date}:${m}`)?.text || '';
 export const fun = (state, date) => live(state, 'fun:' + date);
 export const vibe = (state, date) => { const v = live(state, 'vibe:' + date)?.value; return Object.hasOwn(VIBES, v ?? '') ? v : ''; };
-export const plan = (state, day) => live(state, 'plan:' + day) || { name: '', exercises: [] };
+// Your fixed gym days in order. A day's number is its place in this list.
+export const splits = state => all(state, 'split').sort((x, y) => x.order - y.order || x.id.localeCompare(y.id));
+export const splitNo = (state, id) => splits(state).findIndex(s => s.id === id) + 1;
 export const focusMins = (state, date) => all(state, 'focus').reduce((n, f) => n + (f.date === date ? f.mins : 0), 0);
+
+const myFoods = state => Object.fromEntries(all(state, 'food').map(f => [f.id.slice(5), f]));
+export const eaten = (state, text) => readFood(text, myFoods(state));
+export const calories = (state, date) => Object.keys(MEALS).reduce((n, m) => n + sumFood(eaten(state, meal(state, date, m))), 0);
+// Everything you enjoyed, newest first.
+export const moments = state => all(state, 'fun').filter(f => f.done && f.text).sort((x, y) => y.id.localeCompare(x.id));
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 // Every earlier day an exercise was really done, newest first: [{ date, kg }]
@@ -36,17 +47,33 @@ export function lifts(state, name, before = '9999') {
   }
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }
-// The workout for a day: what was logged, or the weekday's plan at the weights last used.
+export const exerciseNames = state => [...new Map([...all(state, 'split'), ...all(state, 'gym')].flatMap(r => r.exercises.map(x => [x.name.trim().toLowerCase(), x.name]))).values()].filter(Boolean).sort();
+// The workout picked for a day. Nothing is due until you pick one, so days off never count against you.
 export function workout(state, date) {
-  const logged = live(state, 'gym:' + date);
-  if (logged) return { name: logged.name, exercises: logged.exercises, logged: true };
-  const p = plan(state, dow(date));
-  return { name: p.name, exercises: fromPlan(state, p, date), logged: false };
+  const w = live(state, 'gym:' + date);
+  if (!w || (!w.exercises.length && !w.free)) return { name: '', title: '', exercises: [], picked: false };
+  const no = w.split ? splitNo(state, w.split) : 0;
+  return { ...w, picked: true, no, title: no ? `Day ${no}${w.name ? `, ${w.name}` : ''}` : w.name || (w.free ? 'Extra day' : 'Workout') };
+}
+const trained = (state, id, before) => all(state, 'gym').filter(r => r.split === id && r.id.slice(4) < before && r.exercises.some(x => x.done)).map(r => r.id.slice(4)).sort().at(-1) || '';
+export const lastTrained = (state, id, before = '9999') => trained(state, id, before);
+// The fixed day after the one you did last, going back to Day 1 at the end.
+export function nextSplit(state, date) {
+  const ss = splits(state).filter(s => s.exercises.length), last = ss.map((s, i) => [trained(state, s.id, date), i]).filter(([d]) => d).sort().at(-1);
+  return last ? ss[(last[1] + 1) % ss.length].id : ss[0]?.id || '';
+}
+// Today's workout after its fixed day was changed: sets you did and things you added stay.
+export function refit(state, w, was, now, date) {
+  const old = x => was.some(p => same(p.name, x.name)), had = n => w.exercises.find(x => same(x.name, n));
+  return [...fromPlan(state, { exercises: now }, date).map(x => { const h = had(x.name); return h ? { ...x, kg: h.done ? h.kg : x.kg, done: Math.min(h.done, x.sets) } : x; }),
+    ...w.exercises.filter(x => !now.some(p => same(p.name, x.name)) && (x.done || !old(x)))];
 }
 export const fromPlan = (state, p, date) => p.exercises.map(x => ({ ...x, done: 0, kg: lifts(state, x.name, date)[0]?.kg ?? x.kg }));
 
-const isWork = (state, t) => t.list === WORK && !!area(state, 'work')?.on;
-export const tasksIn = (state, key, date) => tasksOn(state, date).filter(t => isWork(state, t) === (key === 'work'));
+// Every note, pinned first and then newest first: [{ id, type, text, date, pin }]
+export const notes = state => [...all(state, 'note').map(n => ({ ...n, date: n.id.slice(5), created: 0 })), ...all(state, 'jot')].filter(n => n.text.trim())
+  .sort((a, b) => !!b.pin - !!a.pin || b.date.localeCompare(a.date) || b.created - a.created);
+const wrote = (state, date) => !!live(state, 'note:' + date)?.text.trim() || all(state, 'jot').some(j => j.date === date && j.text.trim());
 
 const ratio = (a, b) => b > 0 ? Math.min(1, a / b) : a > 0 ? 1 : 0;
 // How complete an area is on a day, 0 to 1, or null when there is nothing to do (a rest day, no tasks).
@@ -54,16 +81,16 @@ export function progress(state, key, date) {
   const a = area(state, key); if (!a?.on) return null;
   let p = 0;
   if (key === 'gym') {
-    const ex = (live(state, 'gym:' + date) || plan(state, dow(date))).exercises;
+    const ex = workout(state, date).exercises;
     if (!ex.length) return null;
     p = ratio(ex.reduce((n, x) => n + x.done, 0), ex.reduce((n, x) => n + x.sets, 0));
   } else if (key === 'steps') p = ratio(value(state, 'steps', date), a.goal);
   else if (key === 'food') p = ['breakfast', 'lunch', 'dinner'].filter(m => meal(state, date, m)).length / 6 + ratio(value(state, 'water', date), a.goal) / 2;
+  else if (key === 'notes') p = wrote(state, date) ? 1 : 0;
   else if (key === 'enjoy') p = fun(state, date)?.done ? 1 : 0;
   else {
-    const ts = tasksIn(state, key, date);
+    const ts = tasksOn(state, date);
     if (ts.length) return ts.filter(t => isDone(state, t, date)).length / ts.length;
-    if (key === 'personal') return null;
     p = ratio(focusMins(state, date), a.goal);
   }
   return p === 0 && !a.days.includes(dow(date)) ? null : p;

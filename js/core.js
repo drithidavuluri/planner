@@ -52,15 +52,18 @@ export function clean(r) {
   if (r.type === 'task') return { ...r, title: str(r.title, 500), notes: str(r.notes), date: isDate(r.date) ? r.date : '', time: isTime(r.time) ? r.time : '', list: str(r.list, 100), important: !!r.important, done: !!r.done, repeat: isDate(r.date) && Object.hasOwn(REPEATS, r.repeat) ? r.repeat : '', created: Number(r.created) || 0 };
   if (r.type === 'habit') return { ...r, name: str(r.name, 200), color: colour(r.color), start: isDate(r.start) ? r.start : '2020-01-01', days: week(r.days), created: Number(r.created) || 0 };
   if (r.type === 'list') return { ...r, name: str(r.name, 100), color: colour(r.color) };
-  if (r.type === 'note') return { ...r, text: str(r.text, 100000) };
+  if (r.type === 'note') return { ...r, text: str(r.text, 100000), ...(r.pin ? { pin: true } : {}) };
+  if (r.type === 'jot') return { ...r, text: str(r.text, 100000), date: isDate(r.date) ? r.date : '', created: Number(r.created) || 0, pin: !!r.pin };
   if (r.type === 'tick') return { ...r, value: str(r.value, 10) };
-  if (r.type === 'area') return { ...r, name: str(r.name, 60), color: colour(r.color), on: r.on !== false, days: week(r.days), goal: num(r.goal, 200000), order: num(r.order, 99), ...(r.year ? { year: Math.round(num(r.year, 1e8)) } : {}), unit: r.unit === 'lb' ? 'lb' : 'kg' };
+  if (r.id === 'area:work' && r.type === 'area' && !r.v) r = { ...r, v: 2, name: r.name === 'Work' ? 'Personal work' : r.name }; // Work was renamed once
+  if (r.type === 'area') return { ...r, name: str(r.name, 60), color: colour(r.color), on: r.on !== false, days: week(r.days), goal: num(r.goal, 200000), order: num(r.order, 99), ...(r.year ? { year: Math.round(num(r.year, 1e8)) } : {}), unit: r.unit === 'lb' ? 'lb' : 'kg', ...(r.kcal ? { kcal: Math.round(num(r.kcal, 20000)) } : {}) };
   if (r.type === 'steps' || r.type === 'water') return { ...r, value: Math.round(num(r.value, 200000)) };
   if (r.type === 'me') return { ...r, name: str(r.name, 40) };
   if (r.type === 'vibe') return { ...r, value: str(r.value, 20) };
   if (r.type === 'meal') return { ...r, text: str(r.text, 300) };
   if (r.type === 'focus') return { ...r, date: isDate(r.date) ? r.date : '', mins: Math.round(num(r.mins, 1440)) };
-  if (r.type === 'gym' || r.type === 'plan') return { ...r, name: str(r.name, 60), exercises: exercises(r.exercises) };
+  if (r.type === 'gym' || r.type === 'plan' || r.type === 'split') return { ...r, name: str(r.name, 60), exercises: exercises(r.exercises), ...(r.type === 'split' ? { order: num(r.order, 999) } : {}), ...(r.split ? { split: str(r.split, 60) } : {}) };
+  if (r.type === 'food') return { ...r, name: str(r.name, 100), kcal: Math.round(num(r.kcal, 10000)), grams: num(r.grams, 5000), unit: str(r.unit, 20) };
   if (r.type === 'fun') return { ...r, text: str(r.text, 300), done: !!r.done, mood: str(r.mood, 10) };
   if (r.type === 'ideas') return { ...r, items: (Array.isArray(r.items) ? r.items : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.slice(0, 300)).slice(0, 200) };
   return r;
@@ -69,24 +72,38 @@ export function clean(r) {
 const EVERY = [0, 1, 2, 3, 4, 5, 6];
 const DEFAULT_AREAS = [
   ['gym', 'Gym', 6, 0, EVERY], ['steps', 'Steps', 4, 8000, EVERY], ['food', 'Food', 2, 8, EVERY],
-  ['work', 'Work', 5, 90, [1, 2, 3, 4, 5]], ['personal', 'Personal', 0, 0, EVERY], ['enjoy', 'Enjoyment', 1, 0, EVERY],
+  ['work', 'Personal work', 5, 90, [1, 2, 3, 4, 5]], ['notes', 'Notes', 0, 0, EVERY], ['enjoy', 'Enjoyment', 1, 0, EVERY],
 ];
-// A plain three-day starter plan. Weights are left at 0 for you to fill in.
-const DEFAULT_PLAN = {
-  1: ['Push', [['Bench press', 3, 8], ['Shoulder press', 3, 10], ['Triceps pushdown', 3, 12]]],
-  3: ['Pull', [['Lat pulldown', 3, 10], ['Seated row', 3, 10], ['Biceps curl', 3, 12]]],
-  5: ['Legs', [['Squat', 3, 8], ['Romanian deadlift', 3, 10], ['Calf raise', 3, 15]]],
-};
+// Five fixed gym days to start from. They belong to no weekday: you pick one on the day you go.
+// Weights are left at 0 for you to fill in.
+const DEFAULT_SPLITS = [
+  ['Push', [['Bench press', 3, 8], ['Shoulder press', 3, 10], ['Triceps pushdown', 3, 12]]],
+  ['Pull', [['Lat pulldown', 3, 10], ['Seated row', 3, 10], ['Biceps curl', 3, 12]]],
+  ['Legs', [['Squat', 3, 8], ['Romanian deadlift', 3, 10], ['Calf raise', 3, 15]]],
+  ['Upper body', [['Incline dumbbell press', 3, 10], ['One-arm row', 3, 10], ['Lateral raise', 3, 12]]],
+  ['Glutes and core', [['Hip thrust', 3, 10], ['Walking lunge', 3, 12], ['Hanging knee raise', 3, 12]]],
+];
 const DEFAULT_IDEAS = ['Watch a film', 'Call a friend', 'Cook something new', 'Walk somewhere new', 'Read a novel for an hour', 'Listen to a whole album', 'Play a game', 'Coffee somewhere nice', 'Do nothing, on purpose'];
 
 export const DEFAULT_LISTS = [['personal', 'Personal', 4], ['work', 'Work', 0], ['health', 'Health', 2]];
 export function initialState() {
   const s = {};
   for (const [k, name, color] of DEFAULT_LISTS) s['list:' + k] = { id: 'list:' + k, type: 'list', name, color, updatedAt: 1 };
-  DEFAULT_AREAS.forEach(([k, name, color, goal, days], order) => { s['area:' + k] = { id: 'area:' + k, type: 'area', name, color, goal, days: [...days], order, on: true, unit: 'kg', updatedAt: 1 }; });
-  for (const d of EVERY) { const [name, ex] = DEFAULT_PLAN[d] || ['', []]; s['plan:' + d] = { id: 'plan:' + d, type: 'plan', name, exercises: ex.map(([n, sets, reps]) => ({ name: n, sets, reps, kg: 0, done: 0 })), updatedAt: 1 }; }
+  DEFAULT_AREAS.forEach(([k, name, color, goal, days], order) => { s['area:' + k] = { id: 'area:' + k, type: 'area', name, color, goal, days: [...days], order, on: true, unit: 'kg', ...(k === 'work' ? { v: 2 } : {}), updatedAt: 1 }; });
+  DEFAULT_SPLITS.forEach(([name, ex], i) => { s['split:' + (i + 1)] = { id: 'split:' + (i + 1), type: 'split', name, exercises: ex.map(([n, sets, reps]) => ({ name: n, sets, reps, kg: 0, done: 0 })), order: i + 1, updatedAt: 1 }; });
   s.ideas = { id: 'ideas', type: 'ideas', items: [...DEFAULT_IDEAS], updatedAt: 1 };
   return s;
+}
+
+// Gym plans used to belong to weekdays. A week you had changed yourself becomes Day 1, Day 2 and so on, once.
+// The result depends only on the data, so every device ends up with the same days.
+export function upgrade(state) {
+  const plans = [1, 2, 3, 4, 5, 6, 0].map(d => state['plan:' + d]).filter(p => p && !p.deleted), at = Math.max(0, ...plans.map(p => p.updatedAt));
+  if (at <= 1 || Object.values(state).some(r => r.id.startsWith('split:') && r.updatedAt > 1)) return state;
+  const mine = plans.filter(p => p.exercises.length); if (!mine.length) return state;
+  const out = { ...state };
+  for (let i = 1; i <= Math.max(5, mine.length); i++) { const p = mine[i - 1]; out['split:' + i] = { id: 'split:' + i, type: 'split', name: p?.name || '', exercises: p?.exercises || [], order: i, updatedAt: at }; }
+  return out;
 }
 
 // The same whichever way round it is called, so every device ends up with the same result.

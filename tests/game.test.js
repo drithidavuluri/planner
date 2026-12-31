@@ -20,7 +20,7 @@ test('points follow how full each area is, and undoing takes them back', () => {
 });
 const good = d => [{ id: 'steps:' + d, type: 'steps', value: 9000 }, { id: 'fun:' + d, type: 'fun', text: 'x', done: true }, { id: 'focus:' + d, type: 'focus', date: d, mins: 90 },
   { id: 'water:' + d, type: 'water', value: 8 }, ...['breakfast', 'lunch', 'dinner'].map(m => ({ id: `meal:${d}:${m}`, type: 'meal', text: 'x' }))];
-test('finishing everything earns a bonus', () => assert.equal(g.dayPoints(make(...good(D)), D), 50));
+test('finishing everything earns a bonus', () => assert.equal(g.dayPoints(make(...good(D), { id: 'jot:1', type: 'jot', text: 'y', date: D }), D), 60));
 test('a streak needs three areas, and today may still be open', () => {
   const s = make(...good('2027-01-02'), ...good('2027-01-03'), ...good('2027-01-04'));
   assert.equal(g.streak(s, D), 3);
@@ -29,8 +29,8 @@ test('a streak needs three areas, and today may still be open', () => {
 });
 test('year goals count only that year', () => {
   const s = make(...good(D), ...good('2026-12-31'), { id: 't1', type: 'task', title: 'a', date: D, done: true, list: 'list:personal' }, { id: 't2', type: 'task', title: 'b', date: D, done: true, list: 'list:work' },
-    { id: 'r1', type: 'task', title: 'c', date: '2026-01-01', repeat: 'daily', list: '' }, { id: 'tick:r1:' + D, type: 'tick', value: 'done' });
-  assert.deepEqual(['gym', 'steps', 'food', 'work', 'personal', 'enjoy'].map(k => g.yearCount(s, k, '2027')), [0, 9000, 1, 1, 2, 1]);
+    { id: 'r1', type: 'task', title: 'c', date: '2026-01-01', repeat: 'daily', list: '' }, { id: 'tick:r1:' + D, type: 'tick', value: 'done' }, { id: 'note:' + D, type: 'note', text: 'x' }, { id: 'jot:1', type: 'jot', text: 'y', date: D }, { id: 'jot:2', type: 'jot', text: 'y', date: '2026-05-05' });
+  assert.deepEqual(['gym', 'steps', 'food', 'work', 'notes', 'enjoy'].map(k => g.yearCount(s, k, '2027')), [0, 9000, 1, 1, 2, 1]);
   assert.equal(g.yearTarget(s, 'gym'), 150);
   assert.equal(g.yearTarget(make({ ...c.initialState()['area:gym'], year: 90 }), 'gym'), 90);
 });

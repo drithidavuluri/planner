@@ -1,6 +1,6 @@
 # Planner
 
-A personal planner for laptop and phone, built around six areas: gym, steps, food, work, personal and enjoyment. It is a plain website with no build step and no server, so GitHub can host it for free. It installs like an app and works offline.
+A personal planner for laptop and phone, built around six areas: gym, steps, food, personal work, notes and enjoyment. It is a plain website with no build step and no server, so GitHub can host it for free. It installs like an app and works offline.
 
 ## How it is stored
 
@@ -62,20 +62,20 @@ Each area earns up to 10 points a day, with 10 more for finishing everything. Po
 
 Every area also has a goal for the year, shown in its pop-up and on Progress. Change it with the sliders button.
 
-Each tile has its own pastel colour and a picture that shows your progress: the dumbbell gains plates, the sneaker walks to the flag, the bowl fills, the laptop's chart grows, the bag fills up and the camera prints a photo of your fun moment.
+Each tile has its own pastel colour and a picture that shows your progress: the dumbbell gains plates, the sneaker walks to the flag, the bowl fills, the laptop's chart grows, the notebook fills with writing and the camera prints a photo of your fun moment.
 
 Tap a picture (or the button under it) to do the next small thing, such as one set, 500 steps or a glass of water. Tap anywhere else on the tile to open everything for that area; tap outside, press Escape or go back to close it. On a phone, swipe the top of the page to change day.
 
-- **Gym**: a workout for each weekday. Tap a circle when a set is done, and use - and + for the weight. It remembers what you lifted last time.
+- **Gym**: fixed plans called Day 1 to Day 5, with your own exercises. They belong to no weekday: pick one on the day you go, or pick "your choice" and add exercises as you go. Add, change or delete days and exercises with the pencil. Changes inside a workout are for that date only. Tap a circle when a set is done, and use - and + for the weight. It remembers what you lifted last time. Days with nothing picked are rest days and never break a streak.
 - **Steps**: type your total or tap to add. Websites cannot read your phone's step counter, so this is by hand.
-- **Food**: what you ate, and glasses of water.
-- **Work**: tasks in the Work list, and a focus timer.
-- **Personal**: every task that is not in the Work list.
-- **Enjoyment**: one thing just for you. "Surprise me" picks from your own ideas.
+- **Food**: what you ate, with calories counted as you type, and glasses of water. Write it naturally: `2 eggs, toast, coffee`, `200g rice and dal`, `protein bar 210 kcal`. Numbers are estimates for usual portions, from a list inside the app, so nothing you type is sent anywhere. Tap a food to set your own number, which is remembered.
+- **Personal work**: all your tasks for the day, and a focus timer.
+- **Notes**: write as many as you like, pin the ones you need, and find them all in one place.
+- **Enjoyment**: pick a mood, spin the ferris wheel and get a ticket for one fun thing, or write your own. Once done, it goes in your scrapbook.
 
 ### Make it yours
 
-The sliders button in each pop-up changes its name, colour, days and goal. For Gym it opens your weekly plan, and for Enjoyment your list of ideas. In Settings you can turn areas off and reorder them. Light or dark theme is chosen separately on each device.
+The sliders button in each pop-up changes its name, colour, days and goal. For Gym it lists your fixed days, for Food you can set calories to aim for, and for Enjoyment you can add your own ideas to the wheel. In Settings you can turn areas off and reorder them. Light or dark theme is chosen separately on each device.
 
 ### Adding tasks
 
@@ -107,6 +107,8 @@ npm test
 
 - `js/core.js`: dates, repeats, quick add, merging
 - `js/areas.js`: what each area records and how its progress is worked out
+- `js/foods.js`: the food list, and reading calories from what you type
+- `js/fun.js`: ideas and pictures for the ferris wheel
 - `js/sync.js`: GitHub sync
 - `js/cards.js`: the area tiles, pop-ups and Progress page
 - `js/pictures.js`: the six tile pictures

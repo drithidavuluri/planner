@@ -3,15 +3,16 @@ import * as a from './areas.js';
 import { createSync } from './sync.js';
 import * as g from './game.js';
 import { town } from './town.js';
+import { ride } from './fun.js';
 import { esc, I, fmt, time, plural } from './ui.js';
-import { tiles, sheet, vibes, progressPage, AI, hours, kgText } from './cards.js';
+import { tiles, sheet, vibes, progressPage, AI, hours, kgText, kcalLine, eatenLine, cabinAt } from './cards.js';
 
 const $ = (q, el = document) => el.querySelector(q);
 const main = $('#main'), dialog = $('#dialog');
 /* ---------- storage ---------- */
 const DATA = 'planner.data', PREFS = 'planner.prefs', SYNC = 'planner.sync';
 let state = c.initialState(), readOnly = false;
-try { const saved = localStorage.getItem(DATA); if (saved) state = c.merge(state, c.deserialise(saved)); }
+try { const saved = localStorage.getItem(DATA); if (saved) state = c.upgrade(c.merge(state, c.deserialise(saved))); }
 catch (e) { // keep the unreadable copy rather than writing over it
   try { localStorage.setItem(DATA + '.damaged', localStorage.getItem(DATA)); } catch { readOnly = true; }
 }
@@ -48,7 +49,7 @@ let syncState = { kind: 'off', text: 'Not syncing' }, lastSync = 0;
 const sync = createSync({
   getState: () => state,
   mergeIn(other) {
-    const merged = c.merge(state, other);
+    const merged = c.upgrade(c.merge(state, other));
     if (c.serialise(merged) === c.serialise(state)) return;
     state = merged; persist(); renderWhenIdle();
   },
@@ -98,7 +99,8 @@ const stepper = (unit, label) => `<div class="stepper"><button data-act="step" d
   <button data-act="today">${label}</button><button data-act="step" data-n="1" aria-label="Next ${unit}">${I.next}</button></div>`;
 const habitsOn = d => c.all(state, 'habit').filter(h => c.habitDue(h, d)).sort((a, b) => a.created - b.created);
 
-const ctx = () => ({ now, timer, clock, taskList });
+let deck = 'any', wheel = [], allFun = false; // the ideas now on the ferris wheel
+const ctx = () => ({ now, timer, clock, taskList, draft, allNotes, allFun, deck, first: prefs.first, ride: wheel.length ? wheel : (wheel = ride(deck, state.ideas?.items || [])) });
 
 /* ---------- views ---------- */
 const views = {
@@ -106,21 +108,20 @@ const views = {
     const habits = habitsOn(date), late = date === now ? c.overdue(state, now) : [], sc = a.score(state, date);
     const away = Math.round((c.toDate(date) - c.toDate(now)) / 864e5);
     const when = away === 0 ? 'Today' : away === 1 ? 'Tomorrow' : away === -1 ? 'Yesterday' : away > 0 ? `In ${away} days` : `${-away} days ago`;
-    const note = state['note:' + date], loose = a.area(state, 'personal')?.on ? [] : a.tasksIn(state, 'personal', date);
+    const loose = a.area(state, 'work')?.on ? [] : c.tasksOn(state, date);
     const says = !sc.total ? '' : sc.done === sc.total ? 'The whole town is lit up.' : sc.done ? `${sc.done} of ${sc.total} places lit up.` : 'Tap a place to begin.';
     const me = state.me?.name || '', st = g.standing(state, now), h = new Date().getHours(), hi = h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
     const sky = h < 9 ? 'dawn' : h < 17 ? 'day' : 'dusk', long = fmt(date, { weekday: 'long', day: 'numeric', month: 'long' });
     return `<header class="world sky-${sky}"><div class="band"><div class="bandtop"><p>${date === now ? long : when}</p>${stepper('day', 'Today')}</div>
       <div class="hero"><div><h1>${date === now ? `${hi}${me ? `, ${esc(me)}` : ''}` : fmt(date, { weekday: 'long' })}</h1><p>${date === now ? '' : `${fmt(date, { day: 'numeric', month: 'long' })}. `}${says} ${date === now ? `<button class="text" data-act="myname">${me ? 'Change name' : 'Add your name'}</button>` : ''}</p></div>
       <button class="stand" data-act="town" data-k="stand" aria-label="Level ${st.level.n}, ${st.points} points, ${plural(st.streak, 'day')} in a row. See what comes next."><span><b>${st.streak}</b> day streak</span><span><b>${st.points.toLocaleString()}</b> points</span><span class="lv">Level <b>${st.level.n}</b><i><em data-p="${(st.level.into / st.level.need).toFixed(4)}" data-pk="lv${st.level.n}"></em></i></span></button></div></div>
-      <button class="orb" data-act="orb" aria-label="Switch between light and dark"><svg viewBox="0 0 60 60" aria-hidden="true"><circle class="sun" cx="30" cy="30" r="24"/><path class="moon" d="M38 7a24 24 0 1 0 15 33A20 20 0 0 1 38 7z"/></svg></button>
+      <button class="orb" data-act="orb" aria-label="Switch between light and dark"><svg viewBox="0 0 60 60" aria-hidden="true"><circle class="sun" cx="30" cy="30" r="27"/><path class="moon" d="M38 7a24 24 0 1 0 15 33A20 20 0 0 1 38 7z"/></svg></button>
       ${town(state, date, { narrow: narrow.matches, lvl: st.level.n, finished: sc.total > 1 && sc.done === sc.total })}</header>
     <div class="page">
       <div class="strip">${c.weekDays(date, prefs.first).map(d => { const v = d > now ? 0 : a.score(state, d).value; return `<a href="${link('day', d)}" ${d === date ? 'aria-current="date"' : ''} aria-label="${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}, ${Math.round(v * 100)}% complete"><span>${fmt(d, { weekday: 'narrow' })}</span><b>${+d.slice(8)}</b><i>${d > now ? '' : a.areas(state).filter(x => a.progress(state, a.keyOf(x), d) >= 1).map(x => `<em class="c${x.color}"></em>`).join('')}</i></a>`; }).join('')}</div>
       ${tiles(state, date, ctx())}
       ${late.length ? `<section class="late"><div class="head"><h2>Left over from before</h2><button class="text" data-act="carry">Move all to today</button></div>${taskList(late, '', { showDate: true })}</section>` : ''}
-      <div class="two"><section><div class="head"><h2>${date <= now ? 'How does it feel?' : 'Set the mood'}</h2></div>${vibes(state, date)}<div class="head"><h2><label for="note">Notes for the day</label></h2></div>
-      <textarea id="note" data-live data-date="${date}" rows="5" placeholder="Anything to remember">${esc(note && !note.deleted ? note.text : '')}</textarea></section>
+      <div class="two"><section><div class="head"><h2>${date <= now ? 'How does it feel?' : 'Set the mood'}</h2></div>${vibes(state, date)}</section>
       <section>${loose.length ? `<div class="head"><h2>Tasks</h2></div>${taskList(loose, date)}` : ''}<div class="head"><h2>Small habits</h2><button class="text" data-act="habit">New habit</button></div>
       ${habits.length ? `<ul class="tasks">${habits.map(h => { const on = c.isDone(state, h, date), n = c.streak(state, h, now); return `<li class="task habit ${on ? 'done' : ''}">${checkbox(h, date, on, `${on ? 'Undo' : 'Do'} ${h.name}`)}<span class="body"><span class="title">${esc(h.name)}</span></span>${n > 1 ? `<span class="streak">${n} in a row</span>` : ''}</li>`; }).join('')}</ul>` : '<p class="empty">For little things outside the main areas, like vitamins or ten pages.</p>'}</section></div>
     </div>${open ? sheet(state, date, open, ctx()) : ''}`;
@@ -130,7 +131,7 @@ const views = {
     return `<header class="top"><h1>${fmt(days[0], { day: 'numeric', month: 'short' })} to ${fmt(days[6], { day: 'numeric', month: 'short' })}</h1>${stepper('week', 'This week')}</header>
       <div class="week">${days.map(d => { const ts = c.tasksOn(state, d), g = a.area(state, 'gym')?.on ? a.workout(state, d) : null; return `<section data-drop="${d}" class="${d === now ? 'now' : ''}">
         <a class="dayhead w${c.dow(d)}" href="${link('day', d)}"><span>${fmt(d, { weekday: 'short' })}</span><b>${+d.slice(8)}</b></a>
-        <div>${g?.exercises.length ? `<a class="gymline" href="${link('day', d)}">${AI.gym}${esc(g.name || 'Workout')}</a>` : ''}${taskList(ts, d, { drag: true })}</div>
+        <div>${g?.exercises.length ? `<a class="gymline" href="${link('day', d)}">${AI.gym}${esc(g.title)}</a>` : ''}${taskList(ts, d, { drag: true })}</div>
         <button class="addhere" data-act="new" data-date="${d}" aria-label="Add a task on ${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}">${I.plus}</button></section>`; }).join('')}</div>`;
   },
   month() {
@@ -170,7 +171,7 @@ const views = {
         <label>Access token<input name="token" type="password" autocomplete="off" required></label><p class="hint">Use a fine-grained token limited to that one repo, with Contents set to Read and write. It is kept in this browser and sent only to GitHub.</p>
         <p class="error" role="alert"></p><button class="btn">Connect</button></form>`}</section>
       <section><h2>Your areas</h2><p>Turn areas on or off, put them in your order, and set goals.</p><ul class="lists">${a.areas(state, true).map((x, i, l) => { const k = a.keyOf(x); return `<li class="c${x.color}"><label class="tick"><input type="checkbox" data-area="${k}" ${x.on ? 'checked' : ''}>${esc(x.name)}</label><span class="gap"></span><button class="ib up" data-act="move" data-key="${k}" data-n="-1" ${i ? '' : 'disabled'} aria-label="Move ${esc(x.name)} up">${I.next}</button><button class="ib down" data-act="move" data-key="${k}" data-n="1" ${i < l.length - 1 ? '' : 'disabled'} aria-label="Move ${esc(x.name)} down">${I.next}</button><button class="text" data-act="area" data-key="${k}">Change</button></li>`; }).join('')}</ul></section>
-      <section><h2>Lists</h2><ul class="lists">${lists.map(l => `<li><input data-list="${esc(l.id)}" value="${esc(l.name)}" aria-label="List name" maxlength="100">${l.id === a.WORK ? '<span class="hint">Used by Work</span>' : `<button class="text" data-act="dellist" data-id="${esc(l.id)}">Delete</button>`}</li>`).join('')}</ul>
+      <section><h2>Lists</h2><ul class="lists">${lists.map(l => `<li><input data-list="${esc(l.id)}" value="${esc(l.name)}" aria-label="List name" maxlength="100"><button class="text" data-act="dellist" data-id="${esc(l.id)}">Delete</button></li>`).join('')}</ul>
         <form id="addlist" class="row"><input name="name" placeholder="New list" aria-label="New list name" maxlength="100" required><button class="btn">Add list</button></form></section>
       <section><h2>Appearance</h2><label>Theme<select data-pref="theme">${opt('', 'Match this device', prefs.theme)}${opt('light', 'Light', prefs.theme)}${opt('dark', 'Dark', prefs.theme)}</select></label>
         <label>Week starts on<select data-pref="first">${opt(1, 'Monday', prefs.first)}${opt(0, 'Sunday', prefs.first)}${opt(6, 'Saturday', prefs.first)}</select></label></section>
@@ -213,7 +214,7 @@ narrow.addEventListener('change', () => { walk.at = null; renderWhenIdle(); });
 const walk = { spot: '', at: null, raf: 0, seen: {} }; // at: how far along the road you are, 0 to 1
 function stand(f, stepping, back) {
   const me = $('#me'), r = $('#road'); if (!me || !r) return;
-  const p = r.getPointAtLength(f * r.getTotalLength()), s = narrow.matches ? .8 : 1.15;
+  const p = r.getPointAtLength(f * r.getTotalLength()), s = narrow.matches ? .66 : 1.1;
   me.setAttribute('transform', `translate(${p.x.toFixed(1)} ${(p.y + 3).toFixed(1)}) scale(${back ? -s : s} ${s})`); me.classList.toggle('walking', stepping);
 }
 function walkTown() {
@@ -226,10 +227,10 @@ function walkTown() {
   if (was.date === date) for (const k in ps) if (ps[k] > (was.ps[k] ?? 0)) walk.spot = k;
   if (open) walk.spot = open;
   walk.seen = { date, ps };
-  if (!(walk.spot in ps)) walk.spot = 'personal' in ps ? 'personal' : Object.keys(ps)[0];
+  if (!(walk.spot in ps)) walk.spot = 'notes' in ps ? 'notes' : Object.keys(ps)[0];
   const place = $(`[data-place="${walk.spot}"]`), len = r.getTotalLength(); let to = .1;
   if (place) { // the point of the road straight in front of the door
-    const m = place.transform.baseVal[0].matrix, x = m.e + $('.lab rect', place).width.baseVal.value / 2 + 18, y = m.f + 48; let best = 1e9;
+    const m = place.transform.baseVal[0].matrix, x = m.e + $('.lab rect', place).width.baseVal.value / 2 * (narrow.matches ? .8 : 1) + (narrow.matches ? 12 : 18), y = m.f + (narrow.matches ? 39 : 48); let best = 1e9;
     for (let i = 0; i <= 240; i++) { const p = r.getPointAtLength(len * i / 240), d = Math.hypot(p.x - x, p.y - y); if (d < best) { best = d; to = i / 240; } }
   }
   const from = walk.at ?? to, back = to < from; walk.at = from; stand(from, false, back);
@@ -274,8 +275,7 @@ function toast(text, undoFn) {
 }
 
 /* ---------- editors ---------- */
-// A list wears the colour of the area its tasks count towards.
-const listColor = l => a.area(state, l.id === a.WORK ? 'work' : 'personal')?.color ?? l.color;
+const listColor = l => l.color;
 let editing = null;
 const colorPicker = color => `<div class="colors">${[6, 1, 5, 4, 3, 2, 0].map(i => `<label><input type="radio" name="color" value="${i}" ${i === color ? 'checked' : ''} aria-label="${['Butter', 'Pink', 'Mint', 'Aqua', 'Sky', 'Lilac', 'Coral'][i]}"><span class="swatch c${i}"></span></label>`).join('')}</div>`;
 const dayPicker = days => `<div class="days">${c.weekDays(now, prefs.first).map(d => `<label><input type="checkbox" name="days" value="${c.dow(d)}" ${days.includes(c.dow(d)) ? 'checked' : ''}><span>${fmt(d, { weekday: 'short' })}</span></label>`).join('')}</div>`;
@@ -311,15 +311,15 @@ function openHabit(h) {
 const show = html => { dialog.innerHTML = html; if (!dialog.open) dialog.showModal(); };
 const exRow = x => `<li class="ex"><input name="name" value="${esc(x.name)}" maxlength="100" placeholder="Exercise" aria-label="Exercise" list="exseen" autocomplete="off"><input name="sets" inputmode="numeric" value="${x.sets}" aria-label="Sets"><input name="reps" inputmode="numeric" value="${x.reps}" aria-label="Reps"><input name="kg" inputmode="decimal" value="${x.kg || ''}" placeholder="0" aria-label="Weight"><button type="button" class="ib" data-act="exremove" aria-label="Remove ${esc(x.name || 'exercise')}">${I.close}</button></li>`;
 function openWorkout(target) {
-  const [kind, at] = target.split(':'), isPlan = kind === 'plan', w = isPlan ? a.plan(state, +at) : a.workout(state, at), unit = a.area(state, 'gym')?.unit || 'kg';
-  const seen = [...new Set([...c.all(state, 'plan'), ...c.all(state, 'gym')].flatMap(r => r.exercises.map(x => x.name)))].filter(Boolean).sort();
-  editing = { kind: 'workout', id: target, isPlan, before: w.exercises, isNew: true };
-  const day = isPlan ? fmt(c.addDays('2026-01-04', +at), { weekday: 'long' }) : '';
-  show(`<form method="dialog" id="editor"><h2 tabindex="-1" autofocus>${isPlan ? `Every ${day}` : 'Workout for this day'}</h2>
-    <label>Name<input name="title" value="${esc(w.name)}" maxlength="60" placeholder="Push, Legs, Full body" autocomplete="off"></label>
-    <div><div class="ex exhead" aria-hidden="true"><span>Exercise</span><span>Sets</span><span>Reps</span><span>${unit}</span><span></span></div><ul id="exs">${(w.exercises.length ? w.exercises : [{ name: '', sets: 3, reps: 10, kg: 0 }]).map(exRow).join('')}</ul></div><datalist id="exseen">${seen.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-    <button type="button" class="text start" data-act="exadd">Add exercise</button>${isPlan ? '<p class="hint">Leave every exercise blank to make this a rest day.</p>' : ''}
-    <div class="row"><button class="btn">Save</button><button type="button" class="text" data-act="close">Cancel</button></div></form>`);
+  const isPlan = target.startsWith('split:'), at = target.slice(target.indexOf(':') + 1), isNew = at === 'new', ss = a.splits(state), unit = a.area(state, 'gym')?.unit || 'kg';
+  const w = isPlan ? ss.find(s => s.id === target) || { name: '', exercises: [] } : a.workout(state, at), no = isNew ? ss.length + 1 : a.splitNo(state, target);
+  editing = { kind: 'workout', id: isNew ? 'split:' + newId() : target, isPlan, no, before: w.exercises, isNew: true };
+  show(`<form method="dialog" id="editor"><h2 tabindex="-1" autofocus>${isPlan ? `Day ${no}` : 'Workout for this day'}</h2>
+    ${isPlan ? '<p class="hint">A fixed plan. Pick it on any date you like.</p>' : ''}
+    ${isPlan || !w.no ? `<label>Name<input name="title" value="${esc(w.name)}" maxlength="60" placeholder="Push, Legs, Full body" autocomplete="off"></label>` : ''}
+    <div><div class="ex exhead" aria-hidden="true"><span>Exercise</span><span>Sets</span><span>Reps</span><span>${unit}</span><span></span></div><ul id="exs">${(w.exercises.length ? w.exercises : [{ name: '', sets: 3, reps: 10, kg: 0 }]).map(exRow).join('')}</ul></div><datalist id="exseen">${a.exerciseNames(state).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <button type="button" class="text start" data-act="exadd">Add exercise</button>
+    <div class="row"><button class="btn">Save</button><button type="button" class="text" data-act="close">Cancel</button>${isPlan && !isNew ? `<span class="gap"></span><button type="button" class="text danger" data-act="delsplit">Delete Day ${no}</button>` : ''}</div></form>`);
 }
 function openArea(k) {
   const x = a.area(state, k); if (!x) return;
@@ -329,10 +329,11 @@ function openArea(k) {
     <label>Name<input name="name" value="${esc(x.name)}" maxlength="60" required autocomplete="off"></label>
     ${goal ? `<label>${goal}<input name="goal" inputmode="numeric" value="${x.goal}" required></label>` : ''}
     <label>Goal for ${date.slice(0, 4)}, in ${g.YEAR[k][1]}<input name="year" inputmode="numeric" value="${g.yearTarget(state, k)}" required></label>
-    ${k === 'gym' ? `<fieldset><legend>Your week</legend><ul class="planlist">${c.weekDays(now, prefs.first).map(d => { const p = a.plan(state, c.dow(d)); return `<li><button type="button" data-act="workout" data-target="plan:${c.dow(d)}"><b>${fmt(d, { weekday: 'long' })}</b><span>${p.exercises.length ? `${esc(p.name || 'Workout')}, ${plural(p.exercises.length, 'exercise')}` : 'Rest'}</span>${I.next}</button></li>`; }).join('')}</ul></fieldset>
+    ${k === 'food' ? `<label>Calories to aim for a day (leave empty for none)<input name="kcal" inputmode="numeric" value="${x.kcal || ''}" placeholder="None"></label>` : ''}
+    ${k === 'gym' ? `<fieldset><legend>Your fixed days</legend><ul class="planlist">${a.splits(state).map((s, i) => `<li><button type="button" data-act="workout" data-target="${esc(s.id)}"><b>Day ${i + 1}</b><span>${s.exercises.length ? `${esc(s.name || 'Workout')}, ${plural(s.exercises.length, 'exercise')}` : 'Empty'}</span>${I.next}</button></li>`).join('')}</ul><button type="button" class="text start" data-act="workout" data-target="split:new">Add another fixed day</button></fieldset>
       <label>Weights in<select name="unit"><option value="kg" ${x.unit === 'kg' ? 'selected' : ''}>Kilograms</option><option value="lb" ${x.unit === 'lb' ? 'selected' : ''}>Pounds</option></select></label>` : ''}
-    ${k === 'enjoy' ? `<label>Ideas for "Surprise me", one per line<textarea name="ideas" rows="7">${esc((state.ideas?.items || []).join('\n'))}</textarea></label>` : ''}
-    ${k === 'gym' || k === 'personal' ? '' : `<fieldset><legend>On these days</legend>${dayPicker(x.days)}</fieldset>`}
+    ${k === 'enjoy' ? `<label>Your own ideas for the wheel, one per line<textarea name="ideas" rows="7">${esc((state.ideas?.items || []).join('\n'))}</textarea></label>` : ''}
+    ${k === 'gym' || k === 'notes' ? '' : `<fieldset><legend>On these days</legend>${dayPicker(x.days)}</fieldset>`}
     <fieldset><legend>Colour</legend>${colorPicker(x.color)}</fieldset>
     <p class="error" role="alert"></p>
     <div class="row"><button class="btn">Save</button><button type="button" class="text" data-act="close">Cancel</button><span class="gap"></span><button type="button" class="text" data-act="areaoff">Turn off</button></div></form>`);
@@ -358,8 +359,16 @@ dialog.addEventListener('submit', e => {
     const ex = [...f.querySelectorAll('#exs .ex')].map(li => { const v = n => $(`[name=${n}]`, li).value.trim(), num = n => parseFloat(v(n).replace(',', '.')) || 0;
       const i = before.findIndex((b, n) => b.name === v('name') && !used.has(n)); used.add(i);
       return { name: v('name'), sets: num('sets'), reps: num('reps'), kg: num('kg'), done: isPlan ? 0 : before[i]?.done || 0 }; }).filter(x => x.name);
-    dialog.close(); toast(isPlan ? 'Weekly plan saved' : 'Workout saved', put({ id, type: isPlan ? 'plan' : 'gym', name: f.elements.title.value.trim(), exercises: ex })); return;
+    const old = state[id]?.deleted ? {} : state[id] || {}, name = f.elements.title ? f.elements.title.value.trim() : old.name, recs = [isPlan ? { order: Math.max(0, ...a.splits(state).map(s => s.order)) + 1, ...old, id, type: 'split', name, exercises: ex } : { ...old, id, type: 'gym', name, exercises: ex, ...(old.split ? {} : { free: true }) }];
+    const w = a.workout(state, date); // changing a fixed day also changes it where it is open now
+    if (isPlan && w.split === id && date >= now) recs.push({ ...state['gym:' + date], name, exercises: a.refit(state, w, before, ex, date) });
+    dialog.close(); toast(isPlan ? `Day ${editing.no} saved` : 'Workout saved', put(...recs)); return;
   }
+  if (editing.kind === 'food') {
+    const n = digits(f.elements.kcal.value); if (!f.elements.kcal.value.trim() || n > 10000) return err('Write a number up to 10,000.');
+    dialog.close(); toast(`${editing.name} saved`, put({ id: 'food:' + editing.key, type: 'food', name: editing.name, kcal: n, grams: editing.grams, unit: editing.unit })); return;
+  }
+  if (editing.kind === 'note') { const text = f.elements.text.value.trim(), n = { ...editing.base, ...state[editing.id] }; dialog.close(); toast(text ? 'Note saved' : 'Note deleted', text ? put({ ...n, deleted: undefined, type: editing.base.type, text, pin: f.elements.pin.checked }) : remove(n)); return; }
   if (editing.kind === 'info') return dialog.close();
   if (editing.kind === 'me') { dialog.close(); put({ id: 'me', type: 'me', name: f.elements.name.value.trim() }); return; }
   if (editing.kind === 'area') {
@@ -368,8 +377,9 @@ dialog.addEventListener('submit', e => {
     if (el.goal) { x.goal = digits(el.goal.value); if (!x.goal) return err('Set a goal above zero.'); if (editing.key === 'food' && x.goal > 20) return err('Keep water to 20 glasses or fewer.'); }
     x.year = parseInt(el.year.value.replace(/\D/g, '').slice(0, 8), 10) || 0; if (!x.year) return err('Set a year goal above zero.');
     if (el.unit) x.unit = el.unit.value;
+    if (el.kcal) x.kcal = digits(el.kcal.value) || undefined;
     if (el.days) { x.days = [...f.querySelectorAll('[name=days]:checked')].map(n => +n.value); if (!x.days.length) return err('Pick at least one day, or turn this area off.'); }
-    if (el.ideas) extra.push({ id: 'ideas', type: 'ideas', items: el.ideas.value.split('\n').map(t => t.trim()).filter(Boolean) });
+    if (el.ideas) extra.push({ id: 'ideas', type: 'ideas', items: el.ideas.value.split('\n').map(t => t.trim()).filter(Boolean) }), wheel = [];
     dialog.close(); toast('Saved', put(x, ...extra)); return;
   }
   const base = { ...editing.base, ...(state[editing.id]?.deleted ? {} : state[editing.id]) };
@@ -390,7 +400,7 @@ dialog.addEventListener('submit', e => {
   dialog.close(); put(...extra, t);
   if (isNew && !(view === 'day' && t.date === date)) toast(t.date ? `Added for ${fmt(t.date, { weekday: 'long', day: 'numeric', month: 'long' })}` : 'Added to Tasks, no date');
 });
-dialog.addEventListener('click', e => { if (e.target === dialog && editing && !editing.isNew) dialog.close(); });
+dialog.addEventListener('click', e => { if (e.target === dialog && editing && !editing.isNew && editing.kind !== 'note') dialog.close(); });
 
 /* ---------- actions ---------- */
 const digits = v => parseInt(String(v).replace(/\D/g, '').slice(0, 7), 10) || 0;
@@ -399,9 +409,10 @@ const celebrate = (k, was) => { if (was !== null && was < 1 && a.progress(state,
   if (s.done === s.total && s.total > 1) { toast('Everything done. Beautiful.'); sparkle(innerWidth / 2, innerHeight * .35, 36); } return true; } };
 function gymChange(fn) {
   const w = a.workout(state, date), was = a.progress(state, 'gym', date), ex = w.exercises.map(x => ({ ...x })); fn(ex);
-  put({ id: 'gym:' + date, type: 'gym', name: w.name, exercises: ex }); return celebrate('gym', was);
+  if (!w.picked) return;
+  put({ ...state['gym:' + date], exercises: ex }); return celebrate('gym', was);
 }
-let point = null; // where the last tap was
+let point = null, spinning = false; // where the last tap was; whether the ferris wheel is turning
 /* focus timer: kept as start and end times, so it stays right if the app is closed */
 const TIMER = 'planner.timer';
 let timer = null;
@@ -438,13 +449,21 @@ const MOVES = {
   steps: [{}, { transform: 'translateY(-16px) rotate(-12deg)' }, { transform: 'translateY(0) rotate(4deg)' }, { transform: 'translateY(-9px) rotate(-7deg)' }, {}],
   food: [{}, { transform: 'rotate(-7deg)' }, { transform: 'rotate(6deg)' }, { transform: 'rotate(-3deg)' }, {}],
   work: [{}, { transform: 'scale(1.08) translateY(-6px)' }, {}],
-  personal: [{}, { transform: 'translateY(-18px) scale(.96,1.06)' }, { transform: 'translateY(0) scale(1.06,.94)' }, {}],
+  notes: [{}, { transform: 'translateY(-18px) scale(.96,1.06)' }, { transform: 'translateY(0) scale(1.06,.94)' }, {}],
   enjoy: [{}, { transform: 'scale(.94)', filter: 'brightness(1.5)' }, { transform: 'scale(1.05)' }, {}],
 };
 function react(k) { if (!calm()) $(`[data-tile="${k}"] .pic`)?.animate(MOVES[k], { duration: 620, easing: 'cubic-bezier(.3,.9,.4,1)' }); }
 const act = {
   vibe(b) { put({ id: 'vibe:' + date, type: 'vibe', value: a.vibe(state, date) === b.dataset.n ? '' : b.dataset.n }); },
   orb() { const dark = matchMedia('(prefers-color-scheme: dark)').matches, cur = prefs.theme || (dark ? 'dark' : 'light'); savePrefs({ theme: cur === 'dark' ? 'light' : 'dark' }); },
+  allnotes() { allNotes = true; render(); },
+  note(b) {
+    const n = state[b.dataset.id]; if (!n || n.deleted) return;
+    editing = { kind: 'note', id: n.id, isNew: false, base: n };
+    show(`<form method="dialog" id="editor"><h2 tabindex="-1" autofocus>Note</h2><textarea name="text" rows="10" maxlength="100000" aria-label="Note">${esc(n.text)}</textarea><label class="tick"><input type="checkbox" name="pin" ${n.pin ? 'checked' : ''}>Keep at the top</label>
+      <div class="row"><button class="btn">Save</button><button type="button" class="text" data-act="close">Cancel</button><span class="gap"></span><button type="button" class="text danger" data-act="delnote">Delete</button></div></form>`);
+  },
+  delnote() { const r = state[editing.id]; dialog.close(); if (r) toast('Note deleted', remove(r)); },
   myname() {
     editing = { kind: 'me', isNew: true };
     show(`<form method="dialog" id="editor"><h2 tabindex="-1">What should I call you?</h2><label>Name<input name="name" value="${esc(state.me?.name || '')}" maxlength="40" autocomplete="off" autofocus></label><p class="hint">Saved with your plans, so it shows on your other devices too.</p><div class="row"><button class="btn">Save</button><button type="button" class="text" data-act="close">Cancel</button></div></form>`);
@@ -458,11 +477,11 @@ const act = {
   opensheet: b => go('day', `${date}/${b.dataset.key}`),
   quick(b) {
     const k = b.dataset.key;
-    if (k === 'gym') { const ex = a.workout(state, date).exercises, i = ex.findIndex(x => x.done < x.sets); if (i < 0) return; act.set({ dataset: { i, n: ex[i].done + 1 } }); }
+    if (k === 'gym') { const ex = a.workout(state, date).exercises, i = ex.findIndex(x => x.done < x.sets); if (i < 0) { openedFrom = 'tile'; go('day', `${date}/gym`); return; } act.set({ dataset: { i, n: ex[i].done + 1 } }); }
     if (k === 'steps') act.addsteps({ dataset: { n: 500 } });
     if (k === 'food') act.water({ dataset: { n: a.value(state, 'water', date) + 1 } });
     if (k === 'work') act.startfocus({ dataset: { n: 25 } });
-    if (k === 'personal') { const t = a.tasksIn(state, 'personal', date).find(x => !c.isDone(state, x, date)); if (!t) return; act.toggle({ dataset: { id: t.id, date } }); }
+    if (k === 'notes') { openedFrom = 'tile'; go('day', `${date}/notes`); return setTimeout(() => $('#jot')?.focus(), 60); }
     if (k === 'enjoy') a.fun(state, date)?.text ? act.fundone() : act.surprise();
     react(k);
   },
@@ -480,16 +499,42 @@ const act = {
     if (!before.done && best && before.kg > best) toast(`New best: ${before.name}, ${kgText(before, a.area(state, 'gym').unit)}`); else if (won && a.score(state, date).done < a.score(state, date).total) toast('Workout done. Strong.');
   },
   kg(b) { const s = a.area(state, 'gym').unit === 'lb' ? 5 : 2.5; gymChange(ex => { const x = ex[+b.dataset.i]; if (x) x.kg = Math.max(0, x.kg + s * b.dataset.n); }); },
-  train(b) { const p = a.plan(state, +b.dataset.dow); toast(`${p.name || 'Workout'} is on for today`, put({ id: 'gym:' + date, type: 'gym', name: p.name, exercises: a.fromPlan(state, p, date) })); },
-  restday: () => toast('Rest day it is', put({ id: 'gym:' + date, type: 'gym', name: 'Rest', exercises: [] })),
-  cleargym: () => put({ id: 'gym:' + date, deleted: true }),
+  train(b) { const p = state[b.dataset.id]; if (!p || p.deleted) return; toast(`Day ${a.splitNo(state, p.id)} it is`, put({ id: 'gym:' + date, type: 'gym', name: p.name, split: p.id, exercises: a.fromPlan(state, p, date) })); },
+  freeday() { put({ id: 'gym:' + date, type: 'gym', name: '', free: true, exercises: [] }); setTimeout(() => $('#ex-name')?.focus(), 60); },
+  cleargym() { const w = a.workout(state, date), back = put({ id: 'gym:' + date, deleted: true }); if (w.exercises.length) toast(`${w.title} taken off this day`, back); },
+  exdrop(b) { const was = state['gym:' + date], x = was?.exercises[+b.dataset.i]; if (!x) return; toast(`${x.name} removed`, put({ ...was, free: was.free || !was.split || was.exercises.length === 1, exercises: was.exercises.filter((_, i) => i !== +b.dataset.i) })); },
+  keepday() {
+    const w = a.workout(state, date), n = a.splits(state).length + 1, id = 'split:' + newId();
+    toast(`Saved as Day ${n}`, put({ id, type: 'split', name: w.name, order: Math.max(0, ...a.splits(state).map(s => s.order)) + 1, exercises: w.exercises.map(x => ({ ...x, done: 0 })) }, { ...state['gym:' + date], split: id, free: false }));
+  },
+  delsplit() { const r = state[editing.id], n = editing.no; dialog.close(); if (r) toast(`Day ${n} deleted`, remove(r)); },
+  bite(b) {
+    const { food: key, name, kcal, grams, unit } = b.dataset, own = state['food:' + key], mine = own && !own.deleted;
+    editing = { kind: 'food', isNew: true, key, name, grams: +grams || 0, unit };
+    show(`<form method="dialog" id="editor"><h2 tabindex="-1">${esc(name)}</h2><label>Calories in one ${unit ? esc(unit) : 'serving'}${+grams ? `, about ${+grams} g` : ''}<input name="kcal" inputmode="numeric" maxlength="5" value="${esc(kcal)}" autocomplete="off" autofocus></label><p class="hint">Used every time you type ${esc(name)}, on past days too.</p><p class="error" role="alert"></p>
+      <div class="row"><button class="btn">Save</button><button type="button" class="text" data-act="close">Cancel</button>${mine ? '<span class="gap"></span><button type="button" class="text danger" data-act="delfood">Forget my number</button>' : ''}</div></form>`);
+  },
+  delfood() { const r = state['food:' + editing.key]; dialog.close(); if (r) toast('Your number is forgotten', remove(r)); },
+  deck(b) { if (spinning) return; deck = b.dataset.n; wheel = []; render(); },
+  allfun() { allFun = true; render(); },
+  spin() {
+    if (spinning) return;
+    const ideas = wheel, cur = a.fun(state, date)?.text, d = date, can = ideas.map((_, i) => i).filter(i => ideas[i] !== cur), i = can[Math.floor(Math.random() * can.length)] ?? 0;
+    const end = () => { spinning = false; wheel = [...ideas.slice(i), ...ideas.slice(0, i)]; document.activeElement?.matches('#fun-in') && document.activeElement.blur(); put({ id: 'fun:' + d, type: 'fun', text: ideas[i], done: false, mood: '' });
+      const r = $('.cabin')?.getBoundingClientRect(); if (r && open === 'enjoy') { sparkle(r.left + r.width / 2, r.top + r.height / 2, 16, $('.sheet')); $('.ticket')?.animate([{ transform: 'translateY(-30px) scale(.8) rotate(-4deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: calm() ? 1 : 520, easing: 'cubic-bezier(.3,1.5,.5,1)' }); } };
+    if (calm()) return end();
+    spinning = true; const t0 = performance.now(), full = 360 * 3 - i * 45, ms = 2800; $('.ferris .btn').disabled = true;
+    const turn = t => { const q = Math.min(1, Math.max(0, (t - t0) / ms)), at = full * (1 - (1 - q) ** 3); $('#spokes')?.setAttribute('transform', `rotate(${at} 150 134)`); document.querySelectorAll('.cabin').forEach((el, n) => el.setAttribute('transform', cabinAt(n, at)));
+      if (q < 1 && $('#ferris') && date === d) requestAnimationFrame(turn); else if (q < 1) spinning = false; else end(); };
+    requestAnimationFrame(turn);
+  },
   addsteps(b) { const was = a.progress(state, 'steps', date), el = $('#steps-in'); step('steps', (el ? digits(el.value) : a.value(state, 'steps', date)) + +b.dataset.n); celebrate('steps', was); },
   water(b) { const n = +b.dataset.n, w = a.value(state, 'water', date), was = a.progress(state, 'food', date); step('water', w === n ? n - 1 : n); celebrate('food', was); },
   startfocus(b) { const start = Date.now(); timer = { start, end: start + b.dataset.n * 60000, date: now }; try { localStorage.setItem(TIMER, JSON.stringify(timer)); } catch {} render(); },
   stopfocus: () => endFocus(),
   surprise() {
-    const el = $('#fun-in'), cur = el ? el.value.trim() : a.fun(state, date)?.text || '', items = (state.ideas?.items || []).filter(t => t !== cur), d = date;
-    if (!items.length) return toast('Add some ideas first, using the button on this card.');
+    const el = $('#fun-in'), cur = el ? el.value.trim() : a.fun(state, date)?.text || '', items = ctx().ride.filter(t => t !== cur), d = date;
+    if (!items.length) return;
     const any = () => items[Math.floor(Math.random() * items.length)], text = any();
     const land = () => put({ id: 'fun:' + d, type: 'fun', text, done: false, mood: '' });
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return land();
@@ -503,7 +548,7 @@ const act = {
   close: () => dialog.close(),
   toggle(b) {
     const r = state[b.dataset.id], d = b.dataset.date; if (!r || r.deleted) return;
-    const done = c.isDone(state, r, d), k = r.type === 'task' && view === 'day' && d === date ? (a.tasksIn(state, 'work', d).some(t => t.id === r.id) ? 'work' : 'personal') : '', was = k && a.progress(state, k, d);
+    const done = c.isDone(state, r, d), k = r.type === 'task' && view === 'day' && d === date ? 'work' : '', was = k && a.progress(state, k, d);
     const back = r.type === 'habit' || r.repeat ? put({ id: c.tickId(r.id, d), type: 'tick', value: done ? '' : 'done' }) : put({ ...r, done: !done });
     if (r.type === 'task' && !done) toast('Done', back);
     if (k) celebrate(k, was);
@@ -539,36 +584,47 @@ let swipe = null;
 main.addEventListener('touchstart', e => { swipe = e.touches.length === 1 && !open && e.target.closest('.world') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
 main.addEventListener('touchend', e => { if (!swipe) return; const t = e.changedTouches[0], dx = t.clientX - swipe[0], dy = t.clientY - swipe[1]; swipe = null; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go('day', c.addDays(date, dx < 0 ? 1 : -1)); }, { passive: true });
 
-let noteTimer;
-function saveNote(el) {
-  clearTimeout(noteTimer); const id = 'note:' + el.dataset.date, old = state[id];
-  if ((old && !old.deleted ? old.text : '') === el.value) return;
-  quietly(() => put(el.value.trim() ? { id, type: 'note', text: el.value } : { id, deleted: true }));
-}
+// What you are typing in Notes is kept as you go, so closing the pop-up or the app never loses it.
+const DRAFT = 'planner.draft';
+let draft = localStorage.getItem(DRAFT) || '', allNotes = false;
+const setDraft = t => { draft = t; try { t ? localStorage.setItem(DRAFT, t) : localStorage.removeItem(DRAFT); } catch {} };
 main.addEventListener('input', e => {
-  if (e.target.id === 'note') { clearTimeout(noteTimer); noteTimer = setTimeout(() => saveNote(e.target), 500); }
+  if (e.target.id === 'jot') setDraft(e.target.value);
+  if (e.target.dataset.meal) { // count while you type
+    const typed = Object.fromEntries([...main.querySelectorAll('[data-meal]')].map(i => [i.dataset.meal, i.value]));
+    $('#kcal').innerHTML = kcalLine(state, date, typed); $(`[data-eaten="${e.target.dataset.meal}"]`).innerHTML = eatenLine(state, e.target.value);
+  }
   if (e.target.id === 'search') { query = e.target.value; $('#results').innerHTML = results(); }
 });
 main.addEventListener('change', async e => {
   const el = e.target;
-  if (el.id === 'note') saveNote(el);
-  else if (el.id === 'steps-in') { const v = digits(el.value); el.value = v ? v.toLocaleString() : ''; quietly(() => step('steps', v)); }
+  if (el.id === 'steps-in') { const v = digits(el.value); el.value = v ? v.toLocaleString() : ''; quietly(() => step('steps', v)); }
   else if (el.dataset.meal) { const id = `meal:${date}:${el.dataset.meal}`, text = el.value.trim(); quietly(() => put(text ? { id, type: 'meal', text } : { id, deleted: true })); }
   else if (el.id === 'fun-in') { const id = 'fun:' + date, text = el.value.trim(); quietly(() => put(text ? { id, type: 'fun', text, done: false, mood: '' } : { id, deleted: true })); }
   else if (el.dataset.area) put({ ...state['area:' + el.dataset.area], on: el.checked });
   else if (el.dataset.list) { const l = state[el.dataset.list], name = el.value.trim(); if (name && l && !l.deleted) put({ ...l, name }); else el.value = l?.name || ''; }
   else if (el.dataset.pref) savePrefs({ [el.dataset.pref]: el.dataset.pref === 'first' ? +el.value : el.value });
   else if (el.id === 'import' && el.files[0]) {
-    try { state = c.merge(state, c.deserialise(await el.files[0].text())); persist(); render(); syncSoon(); toast('Backup imported'); }
+    try { state = c.upgrade(c.merge(state, c.deserialise(await el.files[0].text()))); persist(); render(); syncSoon(); toast('Backup imported'); }
     catch (err) { toast(err.message); }
     el.value = '';
   }
 });
 main.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
+  if ('write' in f.dataset) {
+    const text = $('#jot').value.trim(); if (!text) return $('#jot').focus();
+    const was = a.progress(state, 'notes', date), made = Date.now(); setDraft(''); $('#jot').value = ''; $('#jot').blur();
+    const back = quietly(() => put({ id: 'jot:' + newId(), type: 'jot', text, date, created: made, pin: false })); render(); toast('Note saved', back); celebrate('notes', was); return;
+  }
+  if ('addex' in f.dataset) {
+    const el = f.elements, name = el.name.value.trim(), w = state['gym:' + date]; if (!name || !w || w.deleted) return el.name.focus();
+    const x = { name, sets: digits(el.sets.value) || 3, reps: digits(el.reps.value) || 10, kg: 0, done: 0 }; x.kg = a.lifts(state, name, date)[0]?.kg || 0;
+    el.name.value = ''; put({ ...w, exercises: [...w.exercises, x] }); return $('#ex-name')?.focus({ preventScroll: true });
+  }
   if (f.dataset.add) {
     const p = c.parseQuick(f.elements.title.value, now); if (!p.title) return;
-    const extra = []; let list = f.dataset.add === 'work' ? a.WORK : state[a.PERSONAL]?.deleted ? '' : a.PERSONAL;
+    const extra = []; let list = '';
     if (p.list) { let l = findList(p.list); if (!l) { l = { id: newId(), type: 'list', name: p.list, color: c.all(state, 'list').length % 7 }; extra.push(l); } list = l.id; }
     const t = { id: newId(), type: 'task', title: p.title, date: p.date || date, time: p.time || '', repeat: p.repeat || '', important: !!p.important, list, notes: '', done: false, created: Date.now() };
     const back = put(...extra, t); if (t.date !== date) toast(`Added for ${fmt(t.date, { weekday: 'long', day: 'numeric', month: 'long' })}`, back); return;
@@ -604,9 +660,9 @@ document.addEventListener('keydown', e => {
 /* ---------- staying current ---------- */
 function newDay() { const t = c.today(); if (t === now) return; const wasToday = date === now; now = t; if (wasToday) date = t; renderWhenIdle(); }
 addEventListener('hashchange', route);
-addEventListener('storage', e => { if (e.key === DATA && e.newValue) { try { state = c.merge(state, c.deserialise(e.newValue)); renderWhenIdle(); } catch {} } });
+addEventListener('storage', e => { if (e.key === DATA && e.newValue) { try { state = c.upgrade(c.merge(state, c.deserialise(e.newValue))); renderWhenIdle(); } catch {} } });
 addEventListener('online', () => sync.run());
-document.addEventListener('visibilitychange', () => { const n = $('#note'); if (document.hidden && n) saveNote(n); if (document.hidden && document.activeElement?.matches('[data-live]:not(#note)')) document.activeElement.blur(); newDay(); sync.run(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && document.activeElement?.matches('[data-live]')) document.activeElement.blur(); newDay(); sync.run(); });
 setInterval(() => { newDay(); if (!document.hidden) sync.run(); }, 60000);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
