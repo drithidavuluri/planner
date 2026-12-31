@@ -56,7 +56,13 @@ Open the planner, go to **Settings**, enter `YOUR-USERNAME/planner-data` and the
 
 ## Using it
 
-The Day page has one tile per area. Each tile has its own pastel colour and a picture that shows your progress: the dumbbell gains plates, the sneaker walks to the flag, the bowl fills, the laptop's chart grows, the bag fills up and the camera prints a photo of your fun moment.
+The Day page has one tile per area. The top of the page is a little town with one place for each area. Tap a place to open it. Its windows light up as you do that thing, and you walk along the road to wherever you were last busy. Tap the sun or moon to switch between light and dark.
+
+Each area earns up to 10 points a day, with 10 more for finishing everything. Points raise your level, and each level adds something to the town: tap the points to see what is next. Finish three areas in a day to keep your streak. All of this is worked out from what you logged, so changing an old day changes your points too.
+
+Every area also has a goal for the year, shown in its pop-up and on Progress. Change it with the sliders button.
+
+Each tile has its own pastel colour and a picture that shows your progress: the dumbbell gains plates, the sneaker walks to the flag, the bowl fills, the laptop's chart grows, the bag fills up and the camera prints a photo of your fun moment.
 
 Tap a picture (or the button under it) to do the next small thing, such as one set, 500 steps or a glass of water. Tap anywhere else on the tile to open everything for that area; tap outside, press Escape or go back to close it. On a phone, swipe the top of the page to change day.
 
@@ -103,7 +109,9 @@ npm test
 - `js/areas.js`: what each area records and how its progress is worked out
 - `js/sync.js`: GitHub sync
 - `js/cards.js`: the area tiles, pop-ups and Progress page
-- `js/pictures.js`: the six pictures
+- `js/pictures.js`: the six tile pictures
+- `js/town.js`: the town: places, road, scenery and the two layouts
+- `js/game.js`: points, streaks, levels and year goals
 - `js/app.js`: the other screens, and all actions
 - `styles.css`: the look; the seven pastel families are at the top
 - `sw.js`: offline support; add new files to its list

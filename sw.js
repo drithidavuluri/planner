@@ -1,6 +1,6 @@
 // Lets the planner open with no connection. Online it always checks for the latest files first.
-const CACHE = 'planner-v3';
-const FILES = ['./', 'styles.css', 'js/app.js', 'js/core.js', 'js/areas.js', 'js/cards.js', 'js/ui.js', 'js/pictures.js', 'js/sync.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'planner-v4';
+const FILES = ['./', 'styles.css', 'js/app.js', 'js/core.js', 'js/areas.js', 'js/cards.js', 'js/ui.js', 'js/pictures.js', 'js/town.js', 'js/game.js', 'js/sync.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('planner-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

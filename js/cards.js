@@ -1,6 +1,7 @@
 // The area tiles, their pop-up sheets and the Progress page. Returns HTML only; actions live in app.js.
 import * as c from './core.js';
 import * as a from './areas.js';
+import * as g from './game.js';
 import { PIC } from './pictures.js';
 import { esc, icon, I, fmt, time, plural } from './ui.js';
 
@@ -91,11 +92,14 @@ export function tiles(state, date, ctx) {
       <button class="scene" ${next ? `data-act="quick" data-key="${k}"` : `data-act="opensheet" data-key="${k}"`} tabindex="-1" aria-hidden="true">${scene[k] ? scene[k](a.fun(state, date)) : PIC[k]}</button>
       ${next ? `<button class="pill" data-act="quick" data-key="${k}" data-k="q-${k}" aria-label="${esc(x.name)}: ${esc(next)}">${icn}<span>${esc(next)}</span></button>` : p >= 1 ? `<span class="pill donepill">${I.check}<span>Done</span></span>` : `<button class="pill" data-act="opensheet" data-key="${k}" data-k="q-${k}"><span>Open</span></button>`}</div>`; }).join('')}</div>`;
 }
+// How far along the year goal is.
+const yearLine = (state, k, year) => { const n = g.yearCount(state, k, year), of = g.yearTarget(state, k);
+  return `<div class="year"><span><b>${year}</b> ${thousands(n)} of ${thousands(of)} ${g.YEAR[k][1]}</span><span class="track"><i data-p="${pct(Math.min(1, n / of))}" data-pk="y-${k}"></i></span></div>`; };
 export function sheet(state, date, k, ctx) {
   const x = a.area(state, k), [status, inner] = body[k](state, x, date, ctx);
   return `<div class="shade" data-act="closesheet"></div><section class="sheet k-${k} c${x.color}" data-p="${pct(a.progress(state, k, date))}" data-pk="s-${k}" id="a-${k}" role="dialog" aria-modal="true" aria-label="${esc(x.name)}" tabindex="-1">${PIC[k]}
     <header><button data-act="area" data-key="${k}" aria-label="Change ${esc(x.name)}">${I.settings}</button><button data-act="closesheet" aria-label="Close">${I.close}</button></header>
-    <div class="in" id="sheetin"><div class="title2"><h2>${esc(x.name)}</h2><span>${status}</span></div><span class="track"><i data-p="${pct(a.progress(state, k, date))}" data-pk="c-${k}"></i></span>${inner}</div></section>`;
+    <div class="in" id="sheetin"><div class="title2"><h2>${esc(x.name)}</h2><span>${status}</span></div><span class="track"><i data-p="${pct(a.progress(state, k, date))}" data-pk="c-${k}"></i></span>${inner}${yearLine(state, k, date.slice(0, 4))}</div></section>`;
 }
 
 /* ---------- Progress ---------- */
@@ -112,6 +116,7 @@ export function progressPage(state, date, now, first) {
   return `<div class="facts">${facts.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     <div class="grid"><div class="gridhead"><span></span>${days.map(d => `<a href="#day/${d}" class="${d === now ? 'today' : ''}" aria-label="${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}">${fmt(d, { weekday: 'narrow' })}<b>${+d.slice(8)}</b></a>`).join('')}</div>
     ${list.map(x => { const k = a.keyOf(x), s = a.areaStreak(state, k, now); return `<div class="gridrow c${x.color}"><div><b>${esc(x.name)}</b><small>${s ? `${s} in a row` : 'No streak'}</small></div>${days.map(d => { const p = d > now ? null : a.progress(state, k, d), t = `${x.name}, ${fmt(d, { weekday: 'long' })}: ${d > now ? 'still to come' : p === null ? 'nothing due' : Math.round(p * 100) + '%'}`; return `<a href="#day/${d}" class="${p === null ? 'none' : p >= 1 ? 'full' : ''}" title="${esc(t)}" aria-label="${esc(t)}"><i data-p="${pct(p)}" data-pk="g${k}${d}"></i>${p >= 1 ? I.check : ''}</a>`; }).join('')}</div>`; }).join('')}</div>
+    <div class="head"><h2>Your ${date.slice(0, 4)}</h2></div><div class="years">${list.map(x => { const k = a.keyOf(x); return `<a class="c${x.color}" href="#day/${now}/${k}"><b>${esc(x.name)}</b>${yearLine(state, k, date.slice(0, 4))}</a>`; }).join('')}</div>
     ${month(state, now)}
     <div class="two"><section><div class="head"><h2>Lifting</h2></div>${lifts.length ? `<ul class="rows">${lifts.map(({ n, h }) => { const best = Math.max(...h.map(e => e.kg)), start = h.at(-1).kg, diff = +(h[0].kg - start).toFixed(2); return `<li><span><b>${esc(n)}</b><small>Best ${kgText({ kg: best }, unit)}, ${plural(h.length, 'session')}</small></span><span><b>${kgText(h[0], unit)}</b><small>${h.length < 2 || !diff ? 'Same as the start' : `${diff > 0 ? 'Up' : 'Down'} ${Math.abs(diff)} ${unit} since the start`}</small></span></li>`; }).join('')}</ul>` : '<p class="empty">Add weights to your workouts and tick off sets. Your lifts will show up here.</p>'}</section>
     <section><div class="head"><h2>Good moments</h2></div>${good.length ? `<ul class="rows">${good.map(f => `<li><span><b>${esc(f.text)}</b><small>${fmt(f.id.slice(4), { weekday: 'long', day: 'numeric', month: 'long' })}</small></span>${a.MOODS[f.mood] ? `<span><small>${a.MOODS[f.mood]}</small></span>` : ''}</li>`).join('')}</ul>` : '<p class="empty">Things you enjoyed will collect here.</p>'}</section></div>`;

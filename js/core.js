@@ -54,8 +54,9 @@ export function clean(r) {
   if (r.type === 'list') return { ...r, name: str(r.name, 100), color: colour(r.color) };
   if (r.type === 'note') return { ...r, text: str(r.text, 100000) };
   if (r.type === 'tick') return { ...r, value: str(r.value, 10) };
-  if (r.type === 'area') return { ...r, name: str(r.name, 60), color: colour(r.color), on: r.on !== false, days: week(r.days), goal: num(r.goal, 200000), order: num(r.order, 99), unit: r.unit === 'lb' ? 'lb' : 'kg' };
+  if (r.type === 'area') return { ...r, name: str(r.name, 60), color: colour(r.color), on: r.on !== false, days: week(r.days), goal: num(r.goal, 200000), order: num(r.order, 99), ...(r.year ? { year: Math.round(num(r.year, 1e8)) } : {}), unit: r.unit === 'lb' ? 'lb' : 'kg' };
   if (r.type === 'steps' || r.type === 'water') return { ...r, value: Math.round(num(r.value, 200000)) };
+  if (r.type === 'me') return { ...r, name: str(r.name, 40) };
   if (r.type === 'vibe') return { ...r, value: str(r.value, 20) };
   if (r.type === 'meal') return { ...r, text: str(r.text, 300) };
   if (r.type === 'focus') return { ...r, date: isDate(r.date) ? r.date : '', mins: Math.round(num(r.mins, 1440)) };

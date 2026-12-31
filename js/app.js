@@ -1,6 +1,8 @@
 import * as c from './core.js';
 import * as a from './areas.js';
 import { createSync } from './sync.js';
+import * as g from './game.js';
+import { town } from './town.js';
 import { esc, I, fmt, time, plural } from './ui.js';
 import { tiles, sheet, vibes, progressPage, AI, hours, kgText } from './cards.js';
 
@@ -31,7 +33,9 @@ function put(...records) {
   const before = records.map(r => state[r.id] || { id: r.id, deleted: true });
   const next = { ...state };
   for (const r of records) next[r.id] = c.clean({ ...r, updatedAt: Math.max(Date.now(), (state[r.id]?.updatedAt || 0) + 1) });
+  const lvl = g.standing(state, now).level.n;
   state = next; persist(); syncSoon();
+  const up = g.standing(state, now).level.n; if (up > lvl) setTimeout(() => { toast(`Level ${up}! ${g.UNLOCKS[up] ? `New in town: ${g.UNLOCKS[up][0].toLowerCase()}${g.UNLOCKS[up].slice(1)}.` : 'The town is proud of you.'}`); sparkle(innerWidth / 2, innerHeight * .3, 30); }, 900);
   if (quiet) { stale = true; settleSoon(); } else render();
   return () => put(...before);
 }
@@ -57,6 +61,7 @@ const syncLine = () => syncState.kind === 'ok' ? `Synced at ${new Date(lastSync)
 
 /* ---------- where we are ---------- */
 const VIEWS = { day: 'Day', week: 'Week', month: 'Month', tasks: 'Tasks', progress: 'Progress', settings: 'Settings' };
+let openedFrom = 'tile'; // where to put the keyboard back when a sheet closes
 let open = ''; // the area whose sheet is open
 let now = c.today(), view = 'day', date = now, filter = '', query = '', showDone = false;
 function route() {
@@ -68,7 +73,7 @@ function route() {
   const moved = was[0] !== view || was[1] !== date;
   render();
   if (open && open !== was[2]) { $('.sheet').classList.add('enter'); $('.shade').classList.add('enter'); $('.sheet').focus({ preventScroll: true }); }
-  else if (was[2] && !moved) $(`[data-k="tile-${was[2]}"]`)?.focus({ preventScroll: true });
+  else if (was[2] && !moved) $(`[data-k="${openedFrom}-${was[2]}"]`)?.focus({ preventScroll: true });
   if (moved) { scrollTo(0, 0); main.classList.add('fresh'); setTimeout(() => main.classList.remove('fresh'), 900); }
 }
 const link = (v, d = date) => `#${v}/${d}`;
@@ -102,12 +107,16 @@ const views = {
     const away = Math.round((c.toDate(date) - c.toDate(now)) / 864e5);
     const when = away === 0 ? 'Today' : away === 1 ? 'Tomorrow' : away === -1 ? 'Yesterday' : away > 0 ? `In ${away} days` : `${-away} days ago`;
     const note = state['note:' + date], loose = a.area(state, 'personal')?.on ? [] : a.tasksIn(state, 'personal', date);
-    const says = !sc.total ? '' : sc.done === sc.total ? 'All done. Beautiful.' : sc.done ? `${sc.done} of ${sc.total} done` : 'Tap a picture to begin.';
-    return `<header class="dayhead0 band"><div class="bandtop"><p>${when}</p>${stepper('day', 'Today')}</div>
-      <div class="hero"><h1>${fmt(date, { weekday: 'long' })}<small>${fmt(date, { day: 'numeric', month: 'long' })}</small></h1><p>${says}</p></div>
-      <div class="strip">${c.weekDays(date, prefs.first).map(d => { const v = d > now ? 0 : a.score(state, d).value; return `<a href="${link('day', d)}" ${d === date ? 'aria-current="date"' : ''} aria-label="${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}, ${Math.round(v * 100)}% complete"><span>${fmt(d, { weekday: 'narrow' })}</span><b>${+d.slice(8)}</b><i>${d > now ? '' : a.areas(state).filter(x => a.progress(state, a.keyOf(x), d) >= 1).map(x => `<em class="c${x.color}"></em>`).join('')}</i></a>`; }).join('')}</div>
-    </header>
+    const says = !sc.total ? '' : sc.done === sc.total ? 'The whole town is lit up.' : sc.done ? `${sc.done} of ${sc.total} places lit up.` : 'Tap a place to begin.';
+    const me = state.me?.name || '', st = g.standing(state, now), h = new Date().getHours(), hi = h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    const sky = h < 9 ? 'dawn' : h < 17 ? 'day' : 'dusk', long = fmt(date, { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<header class="world sky-${sky}"><div class="band"><div class="bandtop"><p>${date === now ? long : when}</p>${stepper('day', 'Today')}</div>
+      <div class="hero"><div><h1>${date === now ? `${hi}${me ? `, ${esc(me)}` : ''}` : fmt(date, { weekday: 'long' })}</h1><p>${date === now ? '' : `${fmt(date, { day: 'numeric', month: 'long' })}. `}${says} ${date === now ? `<button class="text" data-act="myname">${me ? 'Change name' : 'Add your name'}</button>` : ''}</p></div>
+      <button class="stand" data-act="town" data-k="stand" aria-label="Level ${st.level.n}, ${st.points} points, ${plural(st.streak, 'day')} in a row. See what comes next."><span><b>${st.streak}</b> day streak</span><span><b>${st.points.toLocaleString()}</b> points</span><span class="lv">Level <b>${st.level.n}</b><i><em data-p="${(st.level.into / st.level.need).toFixed(4)}" data-pk="lv${st.level.n}"></em></i></span></button></div></div>
+      <button class="orb" data-act="orb" aria-label="Switch between light and dark"><svg viewBox="0 0 60 60" aria-hidden="true"><circle class="sun" cx="30" cy="30" r="24"/><path class="moon" d="M38 7a24 24 0 1 0 15 33A20 20 0 0 1 38 7z"/></svg></button>
+      ${town(state, date, { narrow: narrow.matches, lvl: st.level.n, finished: sc.total > 1 && sc.done === sc.total })}</header>
     <div class="page">
+      <div class="strip">${c.weekDays(date, prefs.first).map(d => { const v = d > now ? 0 : a.score(state, d).value; return `<a href="${link('day', d)}" ${d === date ? 'aria-current="date"' : ''} aria-label="${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}, ${Math.round(v * 100)}% complete"><span>${fmt(d, { weekday: 'narrow' })}</span><b>${+d.slice(8)}</b><i>${d > now ? '' : a.areas(state).filter(x => a.progress(state, a.keyOf(x), d) >= 1).map(x => `<em class="c${x.color}"></em>`).join('')}</i></a>`; }).join('')}</div>
       ${tiles(state, date, ctx())}
       ${late.length ? `<section class="late"><div class="head"><h2>Left over from before</h2><button class="text" data-act="carry">Move all to today</button></div>${taskList(late, '', { showDate: true })}</section>` : ''}
       <div class="two"><section><div class="head"><h2>${date <= now ? 'How does it feel?' : 'Set the mood'}</h2></div>${vibes(state, date)}<div class="head"><h2><label for="note">Notes for the day</label></h2></div>
@@ -198,12 +207,43 @@ function paint() {
   main.getBoundingClientRect(); // makes the browser take the starting values, so the change animates
   for (const el of els) { set(el, +el.dataset.p); if (el.dataset.pk) shown.set(el.dataset.pk, +el.dataset.p); }
 }
+/* ---------- walking about the town ---------- */
+const narrow = matchMedia('(max-width:760px)');
+narrow.addEventListener('change', () => { walk.at = null; renderWhenIdle(); });
+const walk = { spot: '', at: null, raf: 0, seen: {} }; // at: how far along the road you are, 0 to 1
+function stand(f, stepping, back) {
+  const me = $('#me'), r = $('#road'); if (!me || !r) return;
+  const p = r.getPointAtLength(f * r.getTotalLength()), s = narrow.matches ? .8 : 1.15;
+  me.setAttribute('transform', `translate(${p.x.toFixed(1)} ${(p.y + 3).toFixed(1)}) scale(${back ? -s : s} ${s})`); me.classList.toggle('walking', stepping);
+}
+function walkTown() {
+  cancelAnimationFrame(walk.raf); const r = $('#road'); if (!r) return;
+  // redrawing must not restart what is already moving: clouds, wheel, duck and fireworks carry on from where they were
+  walk.fire = $('.fire') ? walk.fire ?? document.timeline.currentTime : null;
+  for (const m of $('.town').getAnimations({ subtree: true })) { const n = m.effect.getTiming().iterations; if (n === Infinity) m.startTime = 0; else if (n === 4) m.startTime = walk.fire; }
+  // whichever area just moved forward is where you go
+  const ps = Object.fromEntries(a.areas(state).map(x => [a.keyOf(x), a.progress(state, a.keyOf(x), date) || 0])), was = walk.seen;
+  if (was.date === date) for (const k in ps) if (ps[k] > (was.ps[k] ?? 0)) walk.spot = k;
+  if (open) walk.spot = open;
+  walk.seen = { date, ps };
+  if (!(walk.spot in ps)) walk.spot = 'personal' in ps ? 'personal' : Object.keys(ps)[0];
+  const place = $(`[data-place="${walk.spot}"]`), len = r.getTotalLength(); let to = .1;
+  if (place) { // the point of the road straight in front of the door
+    const m = place.transform.baseVal[0].matrix, x = m.e + $('.lab rect', place).width.baseVal.value / 2 + 18, y = m.f + 48; let best = 1e9;
+    for (let i = 0; i <= 240; i++) { const p = r.getPointAtLength(len * i / 240), d = Math.hypot(p.x - x, p.y - y); if (d < best) { best = d; to = i / 240; } }
+  }
+  const from = walk.at ?? to, back = to < from; walk.at = from; stand(from, false, back);
+  if (Math.abs(to - from) < .004 || calm()) { walk.at = to; stand(to, false, false); return; }
+  const t0 = performance.now(), ms = 500 + Math.abs(to - from) * 2600;
+  const go1 = t => { const q = Math.min(1, Math.max(0, (t - t0) / ms)), e = q < .5 ? 2 * q * q : 1 - (2 - 2 * q) ** 2 / 2; walk.at = from + (to - from) * e; stand(walk.at, q < 1, back && q < 1); if (q < 1) walk.raf = requestAnimationFrame(go1); };
+  walk.raf = requestAnimationFrame(go1);
+}
 function render() {
   stale = false;
   const el0 = document.activeElement, key = main.contains(el0) && (el0.id ? '#' + CSS.escape(el0.id) : el0.dataset.k && `[data-k="${CSS.escape(el0.dataset.k)}"]`);
   const sel = el0?.matches?.('textarea,input[type=search]') ? [el0.selectionStart, el0.selectionEnd] : null;
   const at = $('#sheetin')?.scrollTop, fresh = main.classList.contains('fresh');
-  main.innerHTML = views[view](); main.className = 'v-' + view + (fresh ? ' fresh' : ''); paint();
+  main.innerHTML = views[view](); main.className = 'v-' + view + (fresh ? ' fresh' : ''); paint(); walkTown();
   if (open && at) $('#sheetin').scrollTop = at;
   document.documentElement.classList.toggle('locked', !!open);
   for (const el of [$('#nav'), $('#fab'), ...(view === 'day' ? main.children : [])]) el.inert = !!open && !el.matches('.sheet,.shade');
@@ -222,6 +262,7 @@ addEventListener('pointerdown', () => { pressed = true; }, true);
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { setTimeout(() => { pressed = false; }, 60); }, true);
 
 function applyTheme() {
+  document.documentElement.toggleAttribute('data-dark', prefs.theme ? prefs.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
   if (prefs.theme) document.documentElement.dataset.theme = prefs.theme; else delete document.documentElement.dataset.theme;
   $('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
 }
@@ -287,6 +328,7 @@ function openArea(k) {
   show(`<form method="dialog" id="editor"><h2 tabindex="-1" autofocus>Change ${esc(x.name)}</h2>
     <label>Name<input name="name" value="${esc(x.name)}" maxlength="60" required autocomplete="off"></label>
     ${goal ? `<label>${goal}<input name="goal" inputmode="numeric" value="${x.goal}" required></label>` : ''}
+    <label>Goal for ${date.slice(0, 4)}, in ${g.YEAR[k][1]}<input name="year" inputmode="numeric" value="${g.yearTarget(state, k)}" required></label>
     ${k === 'gym' ? `<fieldset><legend>Your week</legend><ul class="planlist">${c.weekDays(now, prefs.first).map(d => { const p = a.plan(state, c.dow(d)); return `<li><button type="button" data-act="workout" data-target="plan:${c.dow(d)}"><b>${fmt(d, { weekday: 'long' })}</b><span>${p.exercises.length ? `${esc(p.name || 'Workout')}, ${plural(p.exercises.length, 'exercise')}` : 'Rest'}</span>${I.next}</button></li>`; }).join('')}</ul></fieldset>
       <label>Weights in<select name="unit"><option value="kg" ${x.unit === 'kg' ? 'selected' : ''}>Kilograms</option><option value="lb" ${x.unit === 'lb' ? 'selected' : ''}>Pounds</option></select></label>` : ''}
     ${k === 'enjoy' ? `<label>Ideas for "Surprise me", one per line<textarea name="ideas" rows="7">${esc((state.ideas?.items || []).join('\n'))}</textarea></label>` : ''}
@@ -318,10 +360,13 @@ dialog.addEventListener('submit', e => {
       return { name: v('name'), sets: num('sets'), reps: num('reps'), kg: num('kg'), done: isPlan ? 0 : before[i]?.done || 0 }; }).filter(x => x.name);
     dialog.close(); toast(isPlan ? 'Weekly plan saved' : 'Workout saved', put({ id, type: isPlan ? 'plan' : 'gym', name: f.elements.title.value.trim(), exercises: ex })); return;
   }
+  if (editing.kind === 'info') return dialog.close();
+  if (editing.kind === 'me') { dialog.close(); put({ id: 'me', type: 'me', name: f.elements.name.value.trim() }); return; }
   if (editing.kind === 'area') {
     const el = f.elements, x = { ...editing.base, ...state[editing.id], name: el.name.value.trim(), color: +el.color.value }, extra = [];
     if (!x.name) return err('Give this area a name.');
     if (el.goal) { x.goal = digits(el.goal.value); if (!x.goal) return err('Set a goal above zero.'); if (editing.key === 'food' && x.goal > 20) return err('Keep water to 20 glasses or fewer.'); }
+    x.year = parseInt(el.year.value.replace(/\D/g, '').slice(0, 8), 10) || 0; if (!x.year) return err('Set a year goal above zero.');
     if (el.unit) x.unit = el.unit.value;
     if (el.days) { x.days = [...f.querySelectorAll('[name=days]:checked')].map(n => +n.value); if (!x.days.length) return err('Pick at least one day, or turn this area off.'); }
     if (el.ideas) extra.push({ id: 'ideas', type: 'ideas', items: el.ideas.value.split('\n').map(t => t.trim()).filter(Boolean) });
@@ -381,6 +426,12 @@ function sparkle(x, y, n, from = document.documentElement) {
     setTimeout(() => s.remove(), 1300);
   }
 }
+// The points you just earned, floating up from your finger.
+function plus(n, x, y) {
+  const el = document.createElement('b'); el.className = 'plus'; el.textContent = `+${n}`; el.setAttribute('aria-hidden', 'true'); document.body.append(el);
+  const to = (dy, k) => `translate(${Math.min(innerWidth - 60, x)}px,${Math.max(20, y - 30 + dy)}px) scale(${k})`;
+  el.animate([{ transform: to(10, .5), opacity: 0 }, { transform: to(-6, 1.15), opacity: 1, offset: .25 }, { transform: to(-46, 1), opacity: 0 }], { duration: calm() ? 1 : 1100, easing: 'ease-out', fill: 'forwards' }); setTimeout(() => el.remove(), 1150);
+}
 // How each picture moves when you tap it.
 const MOVES = {
   gym: [{}, { transform: 'translateY(-34px) rotate(-3deg)' }, { transform: 'translateY(4px)' }, {}],
@@ -393,6 +444,17 @@ const MOVES = {
 function react(k) { if (!calm()) $(`[data-tile="${k}"] .pic`)?.animate(MOVES[k], { duration: 620, easing: 'cubic-bezier(.3,.9,.4,1)' }); }
 const act = {
   vibe(b) { put({ id: 'vibe:' + date, type: 'vibe', value: a.vibe(state, date) === b.dataset.n ? '' : b.dataset.n }); },
+  orb() { const dark = matchMedia('(prefers-color-scheme: dark)').matches, cur = prefs.theme || (dark ? 'dark' : 'light'); savePrefs({ theme: cur === 'dark' ? 'light' : 'dark' }); },
+  myname() {
+    editing = { kind: 'me', isNew: true };
+    show(`<form method="dialog" id="editor"><h2 tabindex="-1">What should I call you?</h2><label>Name<input name="name" value="${esc(state.me?.name || '')}" maxlength="40" autocomplete="off" autofocus></label><p class="hint">Saved with your plans, so it shows on your other devices too.</p><div class="row"><button class="btn">Save</button><button type="button" class="text" data-act="close">Cancel</button></div></form>`);
+  },
+  town() {
+    const s = g.standing(state, now), l = s.level;
+    editing = { kind: 'info', isNew: false };
+    show(`<form method="dialog" id="editor"><h2 tabindex="-1" autofocus>Level ${l.n}</h2><p>${l.need - l.into} points to level ${l.n + 1}.</p><ul class="unlocks">${Object.entries(g.UNLOCKS).map(([n, t]) => `<li class="${l.n >= n ? 'got' : ''}"><b>${l.n >= n ? I.check : n}</b><span>${t}</span></li>`).join('')}</ul>
+      <p class="hint">Each area is worth up to 10 points a day, plus 10 more for finishing everything. Three finished areas keep your streak going.</p><div class="row"><button type="button" class="btn" data-act="close">Close</button></div></form>`);
+  },
   opensheet: b => go('day', `${date}/${b.dataset.key}`),
   quick(b) {
     const k = b.dataset.key;
@@ -462,17 +524,19 @@ const act = {
     a.download = `planner-backup-${now}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   },
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b?.matches('a')) e.preventDefault(); if (!b) return;
+document.addEventListener('click', e => { if (e.target.closest('[data-place]')) openedFrom = 'town'; else if (e.target.closest('.tile')) openedFrom = 'tile'; const b = e.target.closest('[data-act]'); if (b?.matches('a')) e.preventDefault(); if (!b) return;
   const r = b.getBoundingClientRect(), name = b.dataset.act;
   point = e.clientX || e.clientY ? [e.clientX, e.clientY] : [r.left + r.width / 2, r.top + r.height / 2];
   const did = name === 'addsteps' || (['set', 'water', 'toggle', 'vibe', 'mood'].includes(name) && b.getAttribute('aria-pressed') === 'false');
+  const had = view === 'day' ? g.standing(state, now).points : 0;
   act[name](b);
+  const won = view === 'day' ? g.standing(state, now).points - had : 0; if (won > 0 && name !== 'undo') plus(won, ...point);
   if (did && !calm()) { const el = name === 'addsteps' ? $('#steps-in') : b.dataset.k && $(`[data-k="${CSS.escape(b.dataset.k)}"]`); el?.animate([{ transform: 'scale(.8)' }, { transform: 'scale(1.16)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(.3,1.4,.5,1)' }); }
   if (did && e.isTrusted) navigator.vibrate?.(12);
 });
 // Swipe the top of the Day page to change day.
 let swipe = null;
-main.addEventListener('touchstart', e => { swipe = e.touches.length === 1 && !open && e.target.closest('.band') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+main.addEventListener('touchstart', e => { swipe = e.touches.length === 1 && !open && e.target.closest('.world') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
 main.addEventListener('touchend', e => { if (!swipe) return; const t = e.changedTouches[0], dx = t.clientX - swipe[0], dy = t.clientY - swipe[1]; swipe = null; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go('day', c.addDays(date, dx < 0 ? 1 : -1)); }, { passive: true });
 
 let noteTimer;
