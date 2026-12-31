@@ -20,7 +20,7 @@ test('points follow how full each area is, and undoing takes them back', () => {
 });
 const good = d => [{ id: 'steps:' + d, type: 'steps', value: 9000 }, { id: 'fun:' + d, type: 'fun', text: 'x', done: true }, { id: 'focus:' + d, type: 'focus', date: d, mins: 90 },
   { id: 'water:' + d, type: 'water', value: 8 }, ...['breakfast', 'lunch', 'dinner'].map(m => ({ id: `meal:${d}:${m}`, type: 'meal', text: 'x' }))];
-test('finishing everything earns a bonus', () => assert.equal(g.dayPoints(make(...good(D), { id: 'jot:1', type: 'jot', text: 'y', date: D }), D), 60));
+test('finishing everything earns a bonus', () => assert.equal(g.dayPoints(make(...good(D), { id: 'sleep:' + D, type: 'sleep', bed: '23:00', wake: '07:00' }, { id: 'h', type: 'habit', name: 'Read', days: [0, 1, 2, 3, 4, 5, 6], start: '2026-12-31', created: 1 }, { id: 'tick:h:' + D, type: 'tick', value: 'done' }), D), 70));
 test('a streak needs three areas, and today may still be open', () => {
   const s = make(...good('2027-01-02'), ...good('2027-01-03'), ...good('2027-01-04'));
   assert.equal(g.streak(s, D), 3);
@@ -42,4 +42,9 @@ test('a full year of records is worked out quickly', () => {
 test('splitting by day gives the same points as reading everything', () => {
   const s = make(...good('2027-01-04'), ...good(D), { id: 'a', type: 'task', title: 'a', date: D, list: '' }, { id: 'b', type: 'task', title: 'b', date: '2027-01-01', repeat: 'daily', list: '' }, { id: 'tick:b:' + D, type: 'tick', value: 'done' });
   const days = g.byDay(s); for (const d of ['2027-01-04', D]) assert.equal(g.dayPoints(days.on(d), d), g.dayPoints(s, d));
+});
+test('points and streaks earned with notes are kept after Notes is turned off', () => {
+  const day = '2026-06-01', s = make({ id: 'note:' + day, type: 'note', text: 'x' }); assert.equal(g.dayPoints(s, day), 10);
+  const t = make({ id: 'h', type: 'habit', name: 'Read', days: [0, 1, 2, 3, 4, 5, 6], start: '2026-12-31', created: 1 }, { id: 'tick:h:2027-01-05', type: 'tick', value: 'done' }, { id: 'sleep:2027-01-05', type: 'sleep', bed: '23:00', wake: '07:00' });
+  assert.deepEqual([g.yearCount(t, 'habits', '2027'), g.yearCount(t, 'sleep', '2027')], [1, 1]);
 });

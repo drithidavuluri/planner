@@ -13,6 +13,8 @@ export const AI = {
   food: icon('M5 3v6a3 3 0 0 0 6 0V3M8 3v18M18 21V3c-2.5 1-4 4-4 7v3h4'),
   work: icon('M4 8h16v11H4zM9 8V5h6v3M4 13h16'),
   notes: icon('M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h5'),
+  sleep: icon('M19 14.5A8 8 0 1 1 10.5 4a6.500 6.500 0 0 0 8.500 10.500z'.replaceAll('.500', '.5')),
+  habits: icon('M5 4h14v16H5zM8.5 12l2.5 2.5L15.500 9.500'.replaceAll('.500', '.5')),
   enjoy: icon('M12 3l2.6 5.6 6 .7-4.5 4.1 1.3 6.1L12 16.4 6.6 19.5l1.3-6.1L3.4 9.3l6-.7z'),
 };
 export const kgText = (x, unit) => x.kg ? `${+x.kg.toFixed(2)} ${unit}` : 'Body weight';
@@ -87,6 +89,23 @@ const body = {
     return [status, `${ts.length ? ctx.taskList(ts, date) : ''}${addForm('work', 'Add a task')}
       ${date === ctx.now ? `<div class="focus ${ctx.timer ? 'running' : ''}"><div><b class="clock">${ctx.timer ? ctx.clock() : 'Focus'}</b><small>${m ? `${hours(m)} today` : 'No sessions yet today'}${x.goal ? `, goal ${hours(x.goal)}` : ''}</small></div>${ctx.timer ? '<button class="btn" data-act="stopfocus">Stop</button>' : `<div class="chips">${[15, 25, 50].map(n => `<button data-act="startfocus" data-n="${n}">${n} min</button>`).join('')}</div>`}</div>` : m ? `<p class="sublabel">${hours(m)} of focus time</p>` : ''}`];
   },
+  sleep(state, x, date, ctx) {
+    const r = a.sleep(state, date), n = a.slept(r), today = date === ctx.now, tonight = today && a.sleep(state, c.addDays(date, 1))?.bed;
+    const days = Array.from({ length: 7 }, (_, i) => c.addDays(date, i - 6)), mins = days.map(d => a.slept(a.sleep(state, d))), top = Math.max(600, ...mins), had = mins.filter(Boolean);
+    const at = (k, l) => `<label class="sleepat"><span>${l}</span><input type="time" id="sleep-${k}" data-sleep="${k}" data-live value="${esc(r?.[k] || '')}"></label>`;
+    return [n ? hours(n) : r?.bed ? `Slept at ${time(r.bed)}` : r?.wake ? `Woke up at ${time(r.wake)}` : 'Nothing logged yet', `${today ? `<div class="sleepnow"><button class="btn" data-act="asleep" data-k="asleep">Going to sleep</button><button class="btn" data-act="awake" data-k="awake">Just woke up</button></div>${tonight ? `<p class="hint">Tonight you went to sleep at ${time(tonight)}.</p>` : ''}` : ''}
+      <p class="lead">${today ? 'Last night' : `The night before ${fmt(date, { weekday: 'long' })}`}</p><div class="sleeps">${at('bed', 'Slept at')}${at('wake', 'Woke up at')}</div>
+      ${n ? `<div class="kcal"><b>${hours(n)}</b><span>of sleep</span></div>` : ''}
+      ${had.length ? `<div class="bars" role="img" aria-label="Last seven nights: ${days.map((d, i) => `${fmt(d, { weekday: 'short' })} ${mins[i] ? hours(mins[i]) : 'nothing'}`).join(', ')}">${days.map((d, i) => `<div class="${d === date ? 'sel' : ''}" title="${fmt(d, { weekday: 'long' })}: ${mins[i] ? hours(mins[i]) : 'nothing logged'}"><i data-p="${pct(mins[i] / top)}" data-pk="z${d}"></i><span>${fmt(d, { weekday: 'narrow' })}</span></div>`).join('')}</div><p class="hint">About ${hours(Math.round(had.reduce((p, q) => p + q, 0) / had.length))} a night over the last seven days.</p>` : ''}`];
+  },
+  habits(state, x, date, ctx) {
+    const hs = a.habitsOn(state, date), done = hs.filter(h => c.isDone(state, h, date)).length, rest = c.all(state, 'habit').filter(h => !hs.includes(h)).sort((p, q) => p.created - q.created);
+    const when = h => h.days.length === 7 ? 'Every day' : [1, 2, 3, 4, 5, 6, 0].filter(d => h.days.includes(d)).map(d => fmt(c.addDays('2023-01-01', d), { weekday: h.days.length === 1 ? 'long' : 'short' })).join(', ').replace(/^(?=[^,]+$)/, 'Every ');
+    const name = h => { const n = c.streak(state, h, ctx.now); return `<button class="hname" data-act="habit" data-id="${esc(h.id)}" data-k="hn${esc(h.id)}" aria-label="Change ${esc(h.name)}"><b>${esc(h.name)}</b><small>${when(h)}${n > 1 ? `, ${n} in a row` : ''}</small></button>`; };
+    return [hs.length ? `${done} of ${hs.length} done` : 'Nothing due', `${hs.length ? `<ul class="hlist">${hs.map(h => { const on = c.isDone(state, h, date); return `<li class="${on ? 'on' : ''}"><button class="htick" data-act="toggle" data-id="${esc(h.id)}" data-date="${date}" data-k="ht${esc(h.id)}" aria-pressed="${on}" aria-label="${on ? 'Undo' : 'Do'} ${esc(h.name)}">${I.check}</button>${name(h)}</li>`; }).join('')}</ul>` : '<p class="hint">No habits for this day.</p>'}
+      <form class="add" data-addhabit><input id="habit-in" name="name" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Add your own habit" aria-label="Add your own habit"><button aria-label="Add">${I.plus}</button></form><p class="hint">New ones repeat every day. Tap a habit's name to change its days or delete it.</p>
+      ${rest.length ? `<p class="sublabel">On other days</p><ul class="hlist other">${rest.map(h => `<li>${name(h)}</li>`).join('')}</ul>` : ''}`];
+  },
   notes(state, x, date, ctx) {
     const all = a.notes(state), n = all.filter(j => j.date === date).length;
     return [n ? plural(n, 'note') + (date === ctx.now ? ' today' : ' that day') : date === ctx.now ? 'Nothing written yet' : 'Nothing written', `<form class="write" data-write><textarea id="jot" rows="3" maxlength="100000" placeholder="Write anything: an idea, a plan, how today went" aria-label="New note">${esc(ctx.draft)}</textarea><button class="btn">Save note</button></form>
@@ -112,12 +131,14 @@ export function nextStep(state, k, date, ctx) {
   if (k === 'food') return a.value(state, 'water', date) < a.area(state, 'food').goal ? 'Water' : '';
   if (k === 'work') return date !== ctx.now || ctx.timer ? '' : '25 min focus';
   if (k === 'notes') return 'Write a note';
+  if (k === 'sleep') return date !== ctx.now ? '' : !a.sleep(state, date)?.wake && new Date().getHours() < 18 ? 'Just woke up' : a.sleep(state, a.bedDate(state, date, new Date().getHours()))?.bed ? '' : 'Going to sleep';
+  if (k === 'habits') return a.habitsOn(state, date).find(h => !c.isDone(state, h, date))?.name || '';
   const f = a.fun(state, date); return f?.text && !f.done ? 'I did it' : a.progress(state, k, date) >= 1 ? '' : 'Add a photo';
 }
 const scene = { steps: () => `<span class="road"></span>${icon('M6 21V4M6 4c5-3 8 3 13 0v9c-5 3-8-3-13 0').replace('<svg', '<svg class="flag"')}<span class="walker">${PIC.steps}</span>`,
   enjoy: (f, p, ctx) => `${PIC.enjoy}<span class="print ${p || f?.done ? 'done' : f?.text ? 'wait' : ''}">${p ? photo(p, ctx) : ''}<svg ${p ? 'class="off"' : ''} viewBox="0 0 120 84" aria-hidden="true"><path class="t2" d="M0 0h120v84H0z"/><circle class="t1" cx="84" cy="30" r="14"/><path class="t3" d="M0 62c22-24 42-22 62-4 18-12 38-12 58 4v22H0z"/><path class="t4" d="M0 74c30-14 80-14 120 0v10H0z"/></svg><span class="cap">${esc(p ? p.text : f?.text || '')}</span></span>` };
 export function tiles(state, date, ctx) {
-  return `<div class="tiles">${a.areas(state).map(x => { const k = a.keyOf(x), p = a.progress(state, k, date), [status] = body[k](state, x, date, ctx), next = nextStep(state, k, date, ctx), icn = k === 'notes' ? I.pen : k === 'enjoy' || next === 'Pick a day' ? '' : I.plus;
+  return `<div class="tiles">${a.areas(state).map(x => { const k = a.keyOf(x), p = a.progress(state, k, date), [status] = body[k](state, x, date, ctx), next = nextStep(state, k, date, ctx), icn = k === 'notes' ? I.pen : k === 'habits' ? I.check : k === 'enjoy' || k === 'sleep' || next === 'Pick a day' ? '' : I.plus;
     const label = k === 'gym' && status === 'Pick a day' ? date < ctx.now ? 'No workout' : 'Nothing picked yet' : k === 'work' && ctx.timer ? `<span class="clock">${ctx.clock()}</span> left` : status;
     return `<div class="tile c${x.color} t-${k} ${p >= 1 ? 'full' : ''}" data-tile="${k}" data-p="${pct(p)}" data-pk="t-${k}"><a class="open" href="#day/${date}/${k}" data-k="tile-${k}"><span class="tname">${esc(x.name)}</span><span class="tstat">${label}</span></a>
       <button class="scene" ${next ? `data-act="quick" data-key="${k}"` : `data-act="opensheet" data-key="${k}"`} tabindex="-1" aria-hidden="true">${scene[k] ? scene[k](a.fun(state, date), a.photosOn(state, date).at(-1), ctx) : PIC[k]}</button>
@@ -133,6 +154,8 @@ export function dayLines(state, d) {
     else if (k === 'steps') { const n = a.value(state, 'steps', d); t = n ? `${thousands(n)} steps` : ''; }
     else if (k === 'food') { const n = a.calories(state, d), w = a.value(state, 'water', d), ms = Object.keys(a.MEALS).filter(m => a.meal(state, d, m)).length; t = n ? `${thousands(n)} kcal` : ms ? plural(ms, 'meal') : w ? `${w} of ${x.goal} water` : ''; }
     else if (k === 'work') { const n = a.focusMins(state, d); t = n ? `${hours(n)} focus` : ''; }
+    else if (k === 'sleep') { const r = a.sleep(state, d); t = a.slept(r) ? `${hours(a.slept(r))} sleep` : r?.bed ? `Slept ${time(r.bed)}` : r?.wake ? `Woke ${time(r.wake)}` : ''; }
+    else if (k === 'habits') { const hs = a.habitsOn(state, d), n = hs.filter(h => c.isDone(state, h, d)).length; t = n ? `${n} of ${plural(hs.length, 'habit')}` : ''; }
     else if (k === 'notes') { const ns = a.notes(state).filter(n => n.date === d); t = ns.length > 1 ? plural(ns.length, 'note') : ns[0]?.text.slice(0, 80) || ''; }
     else { const ms = a.moments(state).filter(m => m.date === d), said = ms.find(m => m.text); t = ms.length > 1 ? plural(ms.length, 'moment') : said ? said.text.slice(0, 80) : ms.length ? '1 photo' : ''; }
     const lit = a.progress(state, k, d) >= 1;

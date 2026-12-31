@@ -11,7 +11,7 @@ const bench = (o = {}) => ({ name: 'Bench press', sets: 3, reps: 8, kg: 40, done
 test('defaults are already clean, so every device starts identical', () => {
   const s = c.initialState();
   assert.deepEqual(c.deserialise(c.serialise(s)), s);
-  assert.equal(a.areas(s).length, 6);
+  assert.deepEqual(a.areas(s).map(a.keyOf), ['gym', 'steps', 'food', 'sleep', 'work', 'habits', 'enjoy']);
 });
 test('gym: planned sets, rest days, and weights carried forward', () => {
   const s = make({ id: 'gym:' + MON, type: 'gym', name: 'Push', exercises: [bench(), bench({ name: 'Dip', done: 0 })] });
@@ -42,10 +42,10 @@ test('Work saved by an earlier version is renamed once, and a name you chose is 
   assert.equal(c.clean({ ...c.clean({ ...old, name: 'Work' }), name: 'Work' }).name, 'Work');
 });
 test('notes: old day notes and new ones are listed together, pinned first', () => {
-  const s = make({ id: 'note:' + MON, type: 'note', text: 'old kind' }, { id: 'jot:1', type: 'jot', text: 'pinned', date: '2020-01-01', pin: true, created: 1 }, { id: 'jot:2', type: 'jot', text: '  ', date: MON, created: 2 });
+  const on = { ...c.initialState()['area:notes'], on: true }, s = make(on, { id: 'note:' + MON, type: 'note', text: 'old kind' }, { id: 'jot:1', type: 'jot', text: 'pinned', date: '2020-01-01', pin: true, created: 1 }, { id: 'jot:2', type: 'jot', text: '  ', date: MON, created: 2 });
   assert.deepEqual(a.notes(s).map(n => n.text), ['pinned', 'old kind']);
   assert.equal(a.progress(s, 'notes', MON), 1);
-  assert.equal(a.progress(make({ id: 'jot:2', type: 'jot', text: ' ', date: MON }), 'notes', MON), 0);
+  assert.equal(a.progress(make(on, { id: 'jot:2', type: 'jot', text: ' ', date: MON }), 'notes', MON), 0);
 });
 
 test('work: focus time counts when there are no tasks, and weekends are off', () => {
@@ -95,9 +95,30 @@ test('a photo completes Enjoyment for its day and joins the scrapbook', () => {
   assert.deepEqual(a.moments(s).map(m => m.id), ['fun:' + TUE, 'photo:a', 'photo:b']);
 });
 test('each area says what is left, and nothing once it is complete', () => {
-  const s = make({ id: `meal:${MON}:lunch`, type: 'meal', text: 'rice' }, { id: 'water:' + MON, type: 'water', value: 7 }, { id: 'jot:a', type: 'jot', text: 'Hi', date: MON, created: 1 });
+  const s = make({ ...c.initialState()['area:notes'], on: true }, { id: `meal:${MON}:lunch`, type: 'meal', text: 'rice' }, { id: 'water:' + MON, type: 'water', value: 7 }, { id: 'jot:a', type: 'jot', text: 'Hi', date: MON, created: 1 });
   assert.equal(a.left(s, 'food', MON), 'breakfast, dinner, 1 glass of water');
   assert.equal(a.left(s, 'notes', MON), ''); assert.equal(a.left(s, 'notes', TUE), 'save one note');
   assert.match(a.left(s, 'work', TUE), /^finish a task, or focus for \d+ minutes$/);
   for (const k of a.KEYS) assert.equal(a.left(s, k, MON) === '', a.progress(s, k, MON) >= 1, k);
+});
+test('Notes gives way to Habits once, and turning it back on sticks', () => {
+  const old = { ...c.initialState()['area:notes'], on: true, updatedAt: 9 }; delete old.v;
+  assert.equal(c.clean(old).on, false); assert.equal(c.clean({ ...c.clean(old), on: true }).on, true);
+});
+test('habits: only what is due counts, and a weekly one waits for its day', () => {
+  const WED = '2027-01-06', THU = '2027-01-07', tick = (h, d) => ({ id: `tick:${h}:${d}`, type: 'tick', value: 'done' });
+  const habit = (id, days, created) => ({ id, type: 'habit', name: id, color: 0, start: '2026-12-31', days, created }), all = [0, 1, 2, 3, 4, 5, 6];
+  const s = make(habit('Read', all, 1), habit('Water plants', [3], 2), habit('Stretch', all, 3), tick('Read', THU), tick('Stretch', THU), tick('Water plants', WED));
+  assert.deepEqual(a.habitsOn(c.initialState(), WED), [], 'the public code starts with no habits');
+  assert.deepEqual(a.habitsOn(s, WED).map(h => h.name), ['Read', 'Water plants', 'Stretch']);
+  assert.equal(a.progress(s, 'habits', THU), 1); assert.equal(a.progress(s, 'habits', WED), 1 / 3);
+  assert.equal(a.left(s, 'habits', WED), 'Read, Stretch');
+  assert.equal(a.progress(s, 'habits', '2026-12-01'), null, 'days before they started are not held against you');
+});
+test('sleep: across midnight, half logged, and which night a bedtime belongs to', () => {
+  const D = '2027-01-05', s = make({ id: 'sleep:' + D, type: 'sleep', bed: '23:40', wake: '07:00' }, { id: 'sleep:2027-01-06', type: 'sleep', bed: '01:10', wake: 'x' });
+  assert.equal(a.slept(a.sleep(s, D)), 440); assert.equal(a.progress(s, 'sleep', D), 1);
+  assert.equal(a.progress(s, 'sleep', '2027-01-06'), .5); assert.equal(a.left(s, 'sleep', '2027-01-06'), 'when you woke up');
+  assert.equal(a.progress(s, 'sleep', '2026-12-01'), null);
+  assert.equal(a.bedDate(s, D, 23), '2027-01-06'); assert.equal(a.bedDate(s, '2027-01-06', 1), '2027-01-06'); assert.equal(a.bedDate(s, D, 11), '2027-01-06', 'already up today');
 });

@@ -56,9 +56,12 @@ const sync = createSync({
   },
   onStatus(kind, text) {
     syncState = { kind, text }; if (kind === 'ok') lastSync = Date.now();
-    renderNav(); const el = $('#syncline'); if (el) el.textContent = syncLine();
+    renderNav(); const el = $('#syncline'); if (el) el.textContent = syncLine(); const s = $('#saving'); if (s) s.innerHTML = saving();
   },
 });
+// Says so on the Day page whenever what you log is not reaching your private repo.
+const saving = () => !syncCfg.token ? '<p class="notice">Saved only on this device. <a href="#settings">Connect your private repo</a></p>' : syncState.kind === 'error' ? `<p class="notice">Not saving to your private repo. ${esc(syncState.text)} <a href="#settings">Open Settings</a></p>` : '';
+const myRepo = /^([\w-]+)\.github\.io$/.exec(location.hostname)?.[1];
 const syncLine = () => syncState.kind === 'ok' ? `Synced at ${new Date(lastSync).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : syncState.text;
 
 /* ---------- where we are ---------- */
@@ -98,7 +101,7 @@ function taskRow(t, d, { showDate = false, drag = false } = {}) {
 const taskList = (ts, d, o) => `<ul class="tasks">${ts.map(t => taskRow(t, d || t.date || now, o)).join('')}</ul>`;
 const stepper = (unit, label) => `<div class="stepper"><button data-act="step" data-n="-1" aria-label="Previous ${unit}">${I.prev}</button>
   <button data-act="today">${label}</button><button data-act="step" data-n="1" aria-label="Next ${unit}">${I.next}</button></div>`;
-const habitsOn = d => c.all(state, 'habit').filter(h => c.habitDue(h, d)).sort((a, b) => a.created - b.created);
+const habitsOn = d => a.area(state, 'habits')?.on ? [] : a.habitsOn(state, d); // listed on the Day page only when the Habits area is off
 
 let deck = 'any', wheel = [], funMax = 6; // the ideas now on the ferris wheel
 const ctx = () => ({ now, timer, clock, taskList, draft, allNotes, funMax, photo: pics.url, deck, first: prefs.first, ride: wheel.length ? wheel : (wheel = ride(deck, state.ideas?.items || [])) });
@@ -118,13 +121,13 @@ const views = {
       <button class="stand" data-act="town" data-k="stand" aria-label="Level ${st.level.n}, ${st.points} points, ${plural(st.streak, 'day')} in a row. See what comes next."><span><b>${st.streak}</b> day streak</span><span><b>${st.points.toLocaleString()}</b> points</span><span class="lv">Level <b>${st.level.n}</b><i><em data-p="${(st.level.into / st.level.need).toFixed(4)}" data-pk="lv${st.level.n}"></em></i></span></button></div></div>
       <button class="orb" data-act="orb" aria-label="Switch between light and dark"><svg viewBox="0 0 60 60" aria-hidden="true"><circle class="sun" cx="30" cy="30" r="27"/><path class="moon" d="M38 7a24 24 0 1 0 15 33A20 20 0 0 1 38 7z"/></svg></button>
       ${town(state, date, { narrow: narrow.matches, lvl: st.level.n, finished: sc.total > 1 && sc.done === sc.total })}</header>
-    <div class="page">
+    <div class="page"><div id="saving">${saving()}</div>
       <div class="strip">${c.weekDays(date, prefs.first).map(d => { const v = d > now ? 0 : a.score(state, d).value; return `<a href="${link('day', d)}" ${d === date ? 'aria-current="date"' : ''} aria-label="${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}, ${Math.round(v * 100)}% complete"><span>${fmt(d, { weekday: 'narrow' })}</span><b>${+d.slice(8)}</b><i>${d > now ? '' : a.areas(state).filter(x => a.progress(state, a.keyOf(x), d) >= 1).map(x => `<em class="c${x.color}"></em>`).join('')}</i></a>`; }).join('')}</div>
       ${tiles(state, date, ctx())}
       ${late.length ? `<section class="late"><div class="head"><h2>Left over from before</h2><button class="text" data-act="carry">Move all to today</button></div>${taskList(late, '', { showDate: true })}</section>` : ''}
       <div class="two"><section><div class="head"><h2>${date <= now ? 'How does it feel?' : 'Set the mood'}</h2></div>${vibes(state, date)}</section>
-      <section>${loose.length ? `<div class="head"><h2>Tasks</h2></div>${taskList(loose, date)}` : ''}<div class="head"><h2>Small habits</h2><button class="text" data-act="habit">New habit</button></div>
-      ${habits.length ? `<ul class="tasks">${habits.map(h => { const on = c.isDone(state, h, date), n = c.streak(state, h, now); return `<li class="task habit ${on ? 'done' : ''}">${checkbox(h, date, on, `${on ? 'Undo' : 'Do'} ${h.name}`)}<span class="body"><span class="title">${esc(h.name)}</span></span>${n > 1 ? `<span class="streak">${n} in a row</span>` : ''}</li>`; }).join('')}</ul>` : '<p class="empty">For little things outside the main areas, like vitamins or ten pages.</p>'}</section></div>
+      <section>${loose.length ? `<div class="head"><h2>Tasks</h2></div>${taskList(loose, date)}` : ''}${a.area(state, 'habits')?.on ? '' : `<div class="head"><h2>Small habits</h2><button class="text" data-act="habit">New habit</button></div>`}
+      ${habits.length ? `<ul class="tasks">${habits.map(h => { const on = c.isDone(state, h, date), n = c.streak(state, h, now); return `<li class="task habit ${on ? 'done' : ''}">${checkbox(h, date, on, `${on ? 'Undo' : 'Do'} ${h.name}`)}<span class="body"><span class="title">${esc(h.name)}</span></span>${n > 1 ? `<span class="streak">${n} in a row</span>` : ''}</li>`; }).join('')}</ul>` : ''}</section></div>
     </div>${open ? sheet(state, date, open, ctx()) : ''}`;
   },
   week() {
@@ -155,7 +158,7 @@ const views = {
   progress() {
     const hs = c.all(state, 'habit').sort((a, b) => a.created - b.created), days = c.weekDays(date, prefs.first);
     return `<header class="top"><h1>Progress</h1>${stepper('week', 'This week')}</header>${progressPage(state, date, now, prefs.first)}
-      <div class="head"><h2>Small habits</h2></div>${hs.length ? `<ul class="habits">${hs.map(h => { const n = c.streak(state, h, now);
+      <div class="head"><h2>Habits</h2></div>${hs.length ? `<ul class="habits">${hs.map(h => { const n = c.streak(state, h, now);
         let due = 0, hit = 0; for (let i = 0; i < 30; i++) { const d = c.addDays(now, -i); if (c.habitDue(h, d)) { due++; hit += c.isDone(state, h, d); } }
         return `<li><div><button class="hname" data-act="habit" data-id="${esc(h.id)}">${esc(h.name)}</button><p>${n ? `${n} in a row` : 'No streak yet'}${due ? `, ${hit} of ${due} in the last 30 days` : ''}</p></div>
         <div class="dots">${days.map(d => `<div><span>${fmt(d, { weekday: 'narrow' })}</span>${c.habitDue(h, d) && d <= now ? checkbox(h, d, c.isDone(state, h, d), `${h.name}, ${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}`) : '<i class="off"></i>'}</div>`).join('')}</div></li>`; }).join('')}</ul>` : '<p class="empty">No habits yet. Start with one small thing.</p>'}
@@ -168,8 +171,8 @@ const views = {
       <section><h2>Sync between devices</h2>
         ${syncCfg.token ? `<p>Connected to <b>${esc(syncCfg.repo)}</b>. <span id="syncline">${esc(syncLine())}</span></p><p class="row"><button class="btn" data-act="sync">Sync now</button><button class="text" data-act="disconnect">Disconnect this device</button></p>`
         : `<p>Your plans are only on this device. Connect a private GitHub repo to share them with your other devices.</p>
-        <form id="connect"><label>Private repo<input name="repo" placeholder="your-username/planner-data" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
-        <label>Access token<input name="token" type="password" autocomplete="off" required></label><p class="hint">Use a fine-grained token limited to that one repo, with Contents set to Read and write. It is kept in this browser and sent only to GitHub.</p>
+        <form id="connect"><label>Private repo<input name="repo" value="${myRepo ? `${myRepo}/planner-data` : ''}" placeholder="your-username/planner-data" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+        <label>Access token<input name="token" type="password" autocomplete="off" required></label><p class="hint">Use a fine-grained token limited to that one repo, with Contents set to Read and write. It is kept in this browser and sent only to GitHub. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a token on GitHub</a></p>
         <p class="error" role="alert"></p><button class="btn">Connect</button></form>`}</section>
       <section><h2>Your areas</h2><p>Turn areas on or off, put them in your order, and set goals.</p><ul class="lists">${a.areas(state, true).map((x, i, l) => { const k = a.keyOf(x); return `<li class="c${x.color}"><label class="tick"><input type="checkbox" data-area="${k}" ${x.on ? 'checked' : ''}>${esc(x.name)}</label><span class="gap"></span><button class="ib up" data-act="move" data-key="${k}" data-n="-1" ${i ? '' : 'disabled'} aria-label="Move ${esc(x.name)} up">${I.next}</button><button class="ib down" data-act="move" data-key="${k}" data-n="1" ${i < l.length - 1 ? '' : 'disabled'} aria-label="Move ${esc(x.name)} down">${I.next}</button><button class="text" data-act="area" data-key="${k}">Change</button></li>`; }).join('')}</ul></section>
       <section><h2>Lists</h2><ul class="lists">${lists.map(l => `<li><input data-list="${esc(l.id)}" value="${esc(l.name)}" aria-label="List name" maxlength="100"><button class="text" data-act="dellist" data-id="${esc(l.id)}">Delete</button></li>`).join('')}</ul>
@@ -264,7 +267,7 @@ function walkTown() {
   if (was.date === date) for (const k in ps) if (ps[k] > (was.ps[k] ?? 0)) walk.spot = k;
   if (open) walk.spot = open;
   walk.seen = { date, ps };
-  if (!(walk.spot in ps)) walk.spot = 'notes' in ps ? 'notes' : Object.keys(ps)[0];
+  if (!(walk.spot in ps)) walk.spot = Object.keys(ps)[0];
   const place = $(`[data-place="${walk.spot}"]`), len = r.getTotalLength(); let to = .1;
   if (place) { // the point of the road straight in front of the door
     const m = place.transform.baseVal[0].matrix, x = m.e + $('.lab rect', place).width.baseVal.value / 2 * (narrow.matches ? .8 : 1) + (narrow.matches ? 12 : 18), y = m.f + (narrow.matches ? 39 : 48); let best = 1e9;
@@ -370,7 +373,7 @@ function openArea(k) {
     ${k === 'gym' ? `<fieldset><legend>Your fixed days</legend><ul class="planlist">${a.splits(state).map((s, i) => `<li><button type="button" data-act="workout" data-target="${esc(s.id)}"><b>Day ${i + 1}</b><span>${s.exercises.length ? `${esc(s.name || 'Workout')}, ${plural(s.exercises.length, 'exercise')}` : 'Empty'}</span>${I.next}</button></li>`).join('')}</ul><button type="button" class="text start" data-act="workout" data-target="split:new">Add another fixed day</button></fieldset>
       <label>Weights in<select name="unit"><option value="kg" ${x.unit === 'kg' ? 'selected' : ''}>Kilograms</option><option value="lb" ${x.unit === 'lb' ? 'selected' : ''}>Pounds</option></select></label>` : ''}
     ${k === 'enjoy' ? `<label>Your own ideas for the wheel, one per line<textarea name="ideas" rows="7">${esc((state.ideas?.items || []).join('\n'))}</textarea></label>` : ''}
-    ${k === 'gym' || k === 'notes' ? '' : `<fieldset><legend>On these days</legend>${dayPicker(x.days)}</fieldset>`}
+    ${['gym', 'notes', 'sleep', 'habits'].includes(k) ? '' : `<fieldset><legend>On these days</legend>${dayPicker(x.days)}</fieldset>`}
     <fieldset><legend>Colour</legend>${colorPicker(x.color)}</fieldset>
     <p class="error" role="alert"></p>
     <div class="row"><button class="btn">Save</button><button type="button" class="text" data-act="close">Cancel</button><span class="gap"></span><button type="button" class="text" data-act="areaoff">Turn off</button></div></form>`);
@@ -525,9 +528,13 @@ const act = {
     if (k === 'food') act.water({ dataset: { n: a.value(state, 'water', date) + 1 } });
     if (k === 'work') act.startfocus({ dataset: { n: 25 } });
     if (k === 'notes') { openedFrom = 'tile'; go('day', `${date}/notes`); return setTimeout(() => $('#jot')?.focus(), 60); }
+    if (k === 'sleep') !a.sleep(state, date)?.wake && new Date().getHours() < 18 ? act.awake() : act.asleep();
+    if (k === 'habits') { const h = a.habitsOn(state, date).find(x => !c.isDone(state, x, date)); if (h) act.toggle({ dataset: { id: h.id, date } }); }
     if (k === 'enjoy') { const f = a.fun(state, date); f?.text && !f.done ? act.fundone() : act.addphoto(); }
     react(k);
   },
+  asleep() { const t = new Date(), d = a.bedDate(state, now, t.getHours()), at = hhmm(t); saveSleep(d, { bed: at }, `Slept at ${time(at)}. Sleep well.`); },
+  awake() { const at = hhmm(new Date()); saveSleep(now, { wake: at }, `Good morning. Woke up at ${time(at)}.`); },
   closesheet: () => go('day', date),
   area: b => openArea(b.dataset.key),
   areaoff() { const x = state[editing.id]; dialog.close(); if (open) go('day', date); toast(`${x.name} is off. Turn it back on in Settings.`, put({ ...x, on: false })); },
@@ -587,7 +594,7 @@ const act = {
   close: () => dialog.close(),
   toggle(b) {
     const r = state[b.dataset.id], d = b.dataset.date; if (!r || r.deleted) return;
-    const done = c.isDone(state, r, d), k = r.type === 'task' && view === 'day' && d === date ? 'work' : '', was = k && a.progress(state, k, d);
+    const done = c.isDone(state, r, d), k = view === 'day' && d === date ? r.type === 'task' ? 'work' : 'habits' : '', was = k && a.progress(state, k, d);
     const back = r.type === 'habit' || r.repeat ? put({ id: c.tickId(r.id, d), type: 'tick', value: done ? '' : 'done' }) : put({ ...r, done: !done });
     if (r.type === 'task' && !done) toast('Done', back);
     if (k) celebrate(k, was);
@@ -637,6 +644,11 @@ main.addEventListener('input', e => {
   }
   if (e.target.id === 'search') { query = e.target.value; $('#results').innerHTML = results(); }
 });
+const hhmm = t => `${c.pad(t.getHours())}:${c.pad(t.getMinutes())}`;
+function saveSleep(d, change, text) {
+  const id = 'sleep:' + d, r = { bed: '', wake: '', ...(state[id]?.deleted ? {} : state[id]), ...change }, was = d === date ? a.progress(state, 'sleep', date) : null;
+  const back = quietly(() => put(r.bed || r.wake ? { ...r, id, type: 'sleep' } : { id, deleted: true })); if (text) toast(text, back); if (was !== null) celebrate('sleep', was);
+}
 // Saved by the button, by Enter, or just by moving on to something else.
 function saveMeal(el) {
   const m = el.dataset.meal, id = `meal:${date}:${m}`, text = el.value.trim(); if (text === a.meal(state, date, m)) return;
@@ -648,6 +660,7 @@ main.addEventListener('change', async e => {
   const el = e.target;
   if (el.id === 'steps-in') { const v = digits(el.value); el.value = v ? v.toLocaleString() : ''; quietly(() => step('steps', v)); }
   else if (el.dataset.meal) saveMeal(el);
+  else if (el.dataset.sleep) saveSleep(date, { [el.dataset.sleep]: el.value });
   else if (el.id === 'fun-in') { const id = 'fun:' + date, text = el.value.trim(); quietly(() => put(text ? { id, type: 'fun', text, done: false, mood: '' } : { id, deleted: true })); }
   else if (el.dataset.area) put({ ...state['area:' + el.dataset.area], on: el.checked });
   else if (el.dataset.list) { const l = state[el.dataset.list], name = el.value.trim(); if (name && l && !l.deleted) put({ ...l, name }); else el.value = l?.name || ''; }
@@ -667,6 +680,11 @@ main.addEventListener('submit', async e => {
     const text = $('#jot').value.trim(); if (!text) return $('#jot').focus();
     const was = a.progress(state, 'notes', date), made = Date.now(); setDraft(''); $('#jot').value = ''; $('#jot').blur();
     const back = quietly(() => put({ id: 'jot:' + newId(), type: 'jot', text, date, created: made, pin: false })); render(); toast('Note saved', back); celebrate('notes', was); return;
+  }
+  if ('addhabit' in f.dataset) {
+    const name = f.elements.name.value.trim(); if (!name) return f.elements.name.focus();
+    f.elements.name.value = ''; const h = { id: newId(), type: 'habit', name, color: 0, days: [0, 1, 2, 3, 4, 5, 6], start: date < now ? date : now, created: Date.now() };
+    toast(`${name} added, every day`, put(h)); return $('#habit-in')?.focus({ preventScroll: true });
   }
   if ('addex' in f.dataset) {
     const el = f.elements, name = el.name.value.trim(), w = state['gym:' + date]; if (!name || !w || w.deleted) return el.name.focus();

@@ -3,7 +3,7 @@
 // All data is a flat map of records, { [id]: { id, type, updatedAt, ... } }:
 //   task   one-off or repeating      list   a coloured group of tasks
 //   habit  something to keep up      note   the note for one day
-//   area   one of the six focus areas and its goals (see areas.js for what is logged in each)
+//   area   one of the focus areas and its goals (see areas.js for what is logged in each)
 //   tick   "this repeating task or habit was done / skipped on this date"
 // Two devices merge record by record and the newest edit wins. Deleted records
 // stay behind as small markers so that another device cannot bring them back.
@@ -56,6 +56,8 @@ export function clean(r) {
   if (r.type === 'jot') return { ...r, text: str(r.text, 100000), date: isDate(r.date) ? r.date : '', created: Number(r.created) || 0, pin: !!r.pin };
   if (r.type === 'tick') return { ...r, value: str(r.value, 10) };
   if (r.id === 'area:work' && r.type === 'area' && !r.v) r = { ...r, v: 2, name: r.name === 'Work' ? 'Personal work' : r.name }; // Work was renamed once
+  if (r.id === 'area:notes' && r.type === 'area' && !r.v) r = { ...r, v: 2, on: false }; // Habits took its place once; the notes are kept
+  if (r.type === 'sleep') return { ...r, bed: isTime(r.bed) ? r.bed : '', wake: isTime(r.wake) ? r.wake : '' };
   if (r.type === 'area') return { ...r, name: str(r.name, 60), color: colour(r.color), on: r.on !== false, days: week(r.days), goal: num(r.goal, 200000), order: num(r.order, 99), ...(r.year ? { year: Math.round(num(r.year, 1e8)) } : {}), unit: r.unit === 'lb' ? 'lb' : 'kg', ...(r.kcal ? { kcal: Math.round(num(r.kcal, 20000)) } : {}) };
   if (r.type === 'steps' || r.type === 'water') return { ...r, value: Math.round(num(r.value, 200000)) };
   if (r.type === 'me') return { ...r, name: str(r.name, 40) };
@@ -72,9 +74,10 @@ export function clean(r) {
 
 const EVERY = [0, 1, 2, 3, 4, 5, 6];
 const DEFAULT_AREAS = [
-  ['gym', 'Gym', 6, 0, EVERY], ['steps', 'Steps', 4, 8000, EVERY], ['food', 'Food', 2, 8, EVERY],
-  ['work', 'Personal work', 5, 90, [1, 2, 3, 4, 5]], ['notes', 'Notes', 0, 0, EVERY], ['enjoy', 'Enjoyment', 1, 0, EVERY],
+  ['gym', 'Gym', 6, 0, EVERY], ['steps', 'Steps', 4, 8000, EVERY], ['food', 'Food', 2, 8, EVERY], ['sleep', 'Sleep', 3, 0, EVERY, 2.5],
+  ['work', 'Personal work', 5, 90, [1, 2, 3, 4, 5], 3], ['habits', 'Habits', 0, 0, EVERY, 4], ['enjoy', 'Enjoyment', 1, 0, EVERY, 5], ['notes', 'Notes', 0, 0, EVERY, 6],
 ];
+const SINCE = '2026-12-31'; // Sleep is never expected before this day
 // Five fixed gym days to start from. They belong to no weekday: you pick one on the day you go.
 // Weights are left at 0 for you to fill in.
 const DEFAULT_SPLITS = [
@@ -90,7 +93,7 @@ export const DEFAULT_LISTS = [['personal', 'Personal', 4], ['work', 'Work', 0], 
 export function initialState() {
   const s = {};
   for (const [k, name, color] of DEFAULT_LISTS) s['list:' + k] = { id: 'list:' + k, type: 'list', name, color, updatedAt: 1 };
-  DEFAULT_AREAS.forEach(([k, name, color, goal, days], order) => { s['area:' + k] = { id: 'area:' + k, type: 'area', name, color, goal, days: [...days], order, on: true, unit: 'kg', ...(k === 'work' ? { v: 2 } : {}), updatedAt: 1 }; });
+  DEFAULT_AREAS.forEach(([k, name, color, goal, days, at], i) => { const order = at ?? i; s['area:' + k] = { id: 'area:' + k, type: 'area', name, color, goal, days: [...days], order, on: k !== 'notes', unit: 'kg', ...(k === 'work' || k === 'notes' ? { v: 2 } : {}), ...(k === 'sleep' ? { since: SINCE } : {}), updatedAt: 1 }; });
   DEFAULT_SPLITS.forEach(([name, ex], i) => { s['split:' + (i + 1)] = { id: 'split:' + (i + 1), type: 'split', name, exercises: ex.map(([n, sets, reps]) => ({ name: n, sets, reps, kg: 0, done: 0 })), order: i + 1, updatedAt: 1 }; });
   s.ideas = { id: 'ideas', type: 'ideas', items: [...DEFAULT_IDEAS], updatedAt: 1 };
   return s;

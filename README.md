@@ -1,6 +1,6 @@
 # Planner
 
-A personal planner for laptop and phone, built around six areas: gym, steps, food, personal work, notes and enjoyment. It is a plain website with no build step and no server, so GitHub can host it for free. It installs like an app and works offline.
+A personal planner for laptop and phone, built around seven areas: gym, steps, food, sleep, personal work, habits and enjoyment. It is a plain website with no build step and no server, so GitHub can host it for free. It installs like an app and works offline.
 
 ## How it is stored
 
@@ -47,7 +47,7 @@ This lets the planner save to your private repo, and nothing else.
 
 ### 5. Connect each device
 
-Open the planner, go to **Settings**, enter `YOUR-USERNAME/planner-data` and the token, and press **Connect**.
+Until a device is connected, its Day page says it is saving only on that device. Open the planner, go to **Settings**, enter `YOUR-USERNAME/planner-data` and the token, and press **Connect**.
 
 ### 6. Install it
 
@@ -57,13 +57,13 @@ Open the planner, go to **Settings**, enter `YOUR-USERNAME/planner-data` and the
 
 ## Using it
 
-The Day page has one tile per area. The top of the page is a little town with one place for each area. Tap a place to open it. Its windows light up as you do that thing, and you walk along the road to wherever you were last busy. Tap the sun or moon to switch between light and dark.
+The Day page has one tile per area. The top of the page is a little town with one place for each area. Tap a place to open it. A soft light grows behind it as you do that thing, and you walk along the road to wherever you were last busy. Tap the sun or moon to switch between light and dark.
 
 Each area earns up to 10 points a day, with 10 more for finishing everything. Points raise your level, and each level adds something to the town: tap the points to see what is next. Finish three areas in a day to keep your streak. All of this is worked out from what you logged, so changing an old day changes your points too.
 
 Every area also has a goal for the year, shown in its pop-up and on Progress. Change it with the sliders button.
 
-Each tile has its own pastel colour and a picture that shows your progress: the dumbbell gains plates, the sneaker walks to the flag, the bowl fills, the laptop's chart grows, the notebook fills with writing and the camera prints a photo of your fun moment.
+Each tile has its own pastel colour and a picture that shows your progress: the dumbbell lifts, the sneaker walks to the flag, the bowl fills, the laptop's chart grows, the habit card fills with dots, the stars come out for sleep and the camera prints a photo of your fun moment.
 
 Tap a picture (or the button under it) to do the next small thing, such as one set, 500 steps or a glass of water. Tap anywhere else on the tile to open everything for that area; tap outside, press Escape or go back to close it. On a phone, swipe the top of the page to change day.
 
@@ -71,7 +71,9 @@ Tap a picture (or the button under it) to do the next small thing, such as one s
 - **Steps**: type your total or tap to add. Websites cannot read your phone's step counter, so this is by hand.
 - **Food**: what you ate, with calories counted as you type, and glasses of water. Write it naturally: `2 eggs, toast, coffee`, `200g rice and dal`, `protein bar 210 kcal`. Numbers are estimates for usual portions, from a list inside the app, so nothing you type is sent anywhere. A food it does not know counts as a guess, shown with an outline. Tap any food to set your own number, which is remembered.
 - **Personal work**: all your tasks for the day, and a focus timer.
-- **Notes**: write as many as you like, pin the ones you need, and find them all in one place.
+- **Sleep**: tap Going to sleep and Just woke up, or type the times. A night belongs to the day you wake up.
+- **Habits**: small things to tick off, every day or on chosen days. Add your own, and tap a name to change its days or delete it.
+- **Notes** (off to start with, turn it on in Settings): write as many as you like and pin the ones you need.
 - **Enjoyment**: add photos of anything new you did, with a few words, from the camera or your library. Or pick a mood, spin the ferris wheel and get a ticket for one fun thing, or write your own. Once done, it goes in your scrapbook.
 
 ### Make it yours

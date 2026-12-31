@@ -1,17 +1,18 @@
-// The six focus areas: what is logged for each day, and how full each one is. Pure logic, no DOM.
+// The focus areas: what is logged for each day, and how full each one is. Pure logic, no DOM.
 //
 //   gym:DATE    the workout for a day     split:ID       a fixed gym day (Day 1, Day 2...), picked on any date
 //   food:KEY    calories you set yourself for a food
 //   steps:DATE  water:DATE                meal:DATE:lunch
 //   focus:ID    one finished focus session                fun:DATE   the enjoyable thing for a day
 //   photo:ID   a photo for a day (the picture itself is in photos.js)
+//   sleep:DATE the night that ended on this day: when you slept and when you woke up
 //   vibe:DATE  how the day feels
 //   note:DATE  the first note of a day    jot:ID     any other note
 // Personal work is made of ordinary tasks, whatever list they are in, plus focus time.
-import { all, dow, addDays, tasksOn, isDone } from './core.js';
+import { all, dow, addDays, tasksOn, isDone, habitDue } from './core.js';
 import { readFood, sumFood } from './foods.js';
 
-export const KEYS = ['gym', 'steps', 'food', 'work', 'notes', 'enjoy'];
+export const KEYS = ['gym', 'steps', 'food', 'sleep', 'work', 'habits', 'enjoy', 'notes'];
 export const MEALS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snacks: 'Snacks' };
 export const MOODS = { ok: 'It was OK', good: 'Good', great: 'Loved it' };
 export const VIBES = { soft: 'Soft', focused: 'Locked in', glowing: 'Glowing', tired: 'Low battery', chaotic: 'Chaotic' };
@@ -26,6 +27,12 @@ export const value = (state, kind, date) => live(state, `${kind}:${date}`)?.valu
 export const meal = (state, date, m) => live(state, `meal:${date}:${m}`)?.text || '';
 export const fun = (state, date) => live(state, 'fun:' + date);
 export const vibe = (state, date) => { const v = live(state, 'vibe:' + date)?.value; return Object.hasOwn(VIBES, v ?? '') ? v : ''; };
+export const sleep = (state, date) => live(state, 'sleep:' + date);
+const clockMins = t => +t.slice(0, 2) * 60 + +t.slice(3);
+export const slept = r => r?.bed && r.wake ? (clockMins(r.wake) - clockMins(r.bed) + 1440) % 1440 : 0;
+// The day a bedtime belongs to: this morning if it is after midnight and you have not woken up yet, otherwise tomorrow.
+export const bedDate = (state, now, hour) => hour < 12 && !sleep(state, now)?.wake ? now : addDays(now, 1);
+export const habitsOn = (state, date) => all(state, 'habit').filter(h => habitDue(h, date)).sort((x, y) => x.created - y.created || x.id.localeCompare(y.id));
 // Your fixed gym days in order. A day's number is its place in this list.
 export const splits = state => all(state, 'split').sort((x, y) => x.order - y.order || x.id.localeCompare(y.id));
 export const splitNo = (state, id) => splits(state).findIndex(s => s.id === id) + 1;
@@ -76,7 +83,7 @@ export const fromPlan = (state, p, date) => p.exercises.map(x => ({ ...x, done: 
 // Every note, pinned first and then newest first: [{ id, type, text, date, pin }]
 export const notes = state => [...all(state, 'note').map(n => ({ ...n, date: n.id.slice(5), created: 0 })), ...all(state, 'jot')].filter(n => n.text.trim())
   .sort((a, b) => !!b.pin - !!a.pin || b.date.localeCompare(a.date) || b.created - a.created);
-const wrote = (state, date) => !!live(state, 'note:' + date)?.text.trim() || all(state, 'jot').some(j => j.date === date && j.text.trim());
+export const wrote = (state, date) => !!live(state, 'note:' + date)?.text.trim() || all(state, 'jot').some(j => j.date === date && j.text.trim());
 
 const ratio = (a, b) => b > 0 ? Math.min(1, a / b) : a > 0 ? 1 : 0;
 // How complete an area is on a day, 0 to 1, or null when there is nothing to do (a rest day, no tasks).
@@ -89,6 +96,8 @@ export function progress(state, key, date) {
     p = ratio(ex.reduce((n, x) => n + x.done, 0), ex.reduce((n, x) => n + x.sets, 0));
   } else if (key === 'steps') p = ratio(value(state, 'steps', date), a.goal);
   else if (key === 'food') p = ['breakfast', 'lunch', 'dinner'].filter(m => meal(state, date, m)).length / 6 + ratio(value(state, 'water', date), a.goal) / 2;
+  else if (key === 'sleep') { const r = sleep(state, date); p = (r?.bed ? .5 : 0) + (r?.wake ? .5 : 0); if (!p && date < (a.since || '')) return null; }
+  else if (key === 'habits') { const hs = habitsOn(state, date); if (!hs.length) return null; p = hs.filter(h => isDone(state, h, date)).length / hs.length; }
   else if (key === 'notes') p = wrote(state, date) ? 1 : 0;
   else if (key === 'enjoy') p = fun(state, date)?.done || photosOn(state, date).length ? 1 : 0;
   else {
@@ -108,6 +117,8 @@ export function left(state, key, date) {
     const ms = ['breakfast', 'lunch', 'dinner'].filter(m => !meal(state, date, m)), w = a.goal - value(state, 'water', date);
     return [...ms, ...(w > 0 ? [n(w, 'glass of water', 'glasses of water')] : [])].join(', ');
   }
+  if (key === 'sleep') { const r = sleep(state, date); return [r?.bed ? '' : 'when you slept', r?.wake ? '' : 'when you woke up'].filter(Boolean).join(' and '); }
+  if (key === 'habits') return habitsOn(state, date).filter(h => !isDone(state, h, date)).map(h => h.name).join(', ') || 'add a habit';
   if (key === 'notes') return 'save one note';
   if (key === 'enjoy') return 'add a photo, or do one fun thing';
   const ts = tasksOn(state, date), open = ts.filter(t => !isDone(state, t, date)).length;
