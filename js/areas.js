@@ -98,6 +98,21 @@ export function progress(state, key, date) {
   }
   return p === 0 && !a.days.includes(dow(date)) ? null : p;
 }
+// What is still missing before an area counts as complete, in plain words. '' when it is.
+export function left(state, key, date) {
+  if (progress(state, key, date) >= 1) return '';
+  const a = area(state, key), n = (x, one, many = one + 's') => `${x.toLocaleString()} ${x === 1 ? one : many}`;
+  if (key === 'gym') { const ex = workout(state, date).exercises; return ex.length ? n(ex.reduce((t, x) => t + x.sets - x.done, 0), 'more set') : 'pick a day and finish its sets'; }
+  if (key === 'steps') return n(a.goal - value(state, 'steps', date), 'more step');
+  if (key === 'food') {
+    const ms = ['breakfast', 'lunch', 'dinner'].filter(m => !meal(state, date, m)), w = a.goal - value(state, 'water', date);
+    return [...ms, ...(w > 0 ? [n(w, 'glass of water', 'glasses of water')] : [])].join(', ');
+  }
+  if (key === 'notes') return 'save one note';
+  if (key === 'enjoy') return 'add a photo, or do one fun thing';
+  const ts = tasksOn(state, date), open = ts.filter(t => !isDone(state, t, date)).length;
+  return ts.length ? `tick off ${n(open, 'task')}` : `finish a task, or focus for ${n(a.goal - focusMins(state, date), 'minute')}`;
+}
 export function score(state, date) {
   const ps = areas(state).map(a => progress(state, keyOf(a), date)).filter(p => p !== null);
   return { total: ps.length, done: ps.filter(p => p >= 1).length, value: ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : 0 };

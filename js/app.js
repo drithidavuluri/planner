@@ -6,7 +6,7 @@ import { town } from './town.js';
 import { ride } from './fun.js';
 import * as pics from './photos.js';
 import { esc, I, fmt, time, plural } from './ui.js';
-import { tiles, sheet, vibes, progressPage, AI, hours, kgText, kcalLine, eatenLine, cabinAt } from './cards.js';
+import { tiles, sheet, vibes, progressPage, dayLines, hours, kgText, kcalLine, eatenLine, cabinAt } from './cards.js';
 
 const $ = (q, el = document) => el.querySelector(q);
 const main = $('#main'), dialog = $('#dialog');
@@ -130,9 +130,9 @@ const views = {
   week() {
     const days = c.weekDays(date, prefs.first);
     return `<header class="top"><h1>${fmt(days[0], { day: 'numeric', month: 'short' })} to ${fmt(days[6], { day: 'numeric', month: 'short' })}</h1>${stepper('week', 'This week')}</header>
-      <div class="week">${days.map(d => { const ts = c.tasksOn(state, d), g = a.area(state, 'gym')?.on ? a.workout(state, d) : null; return `<section data-drop="${d}" class="${d === now ? 'now' : ''}">
+      <div class="week">${days.map(d => { const ts = c.tasksOn(state, d), saved = dayLines(state, d); return `<section data-drop="${d}" class="${d === now ? 'now' : ''}">
         <a class="dayhead w${c.dow(d)}" href="${link('day', d)}"><span>${fmt(d, { weekday: 'short' })}</span><b>${+d.slice(8)}</b></a>
-        <div>${g?.exercises.length ? `<a class="gymline" href="${link('day', d)}">${AI.gym}${esc(g.title)}</a>` : ''}${taskList(ts, d, { drag: true })}</div>
+        <div>${saved ? `<div class="savedlist">${saved}</div>` : ''}${taskList(ts, d, { drag: true })}</div>
         <button class="addhere" data-act="new" data-date="${d}" aria-label="Add a task on ${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}">${I.plus}</button></section>`; }).join('')}</div>`;
   },
   month() {
@@ -633,13 +633,21 @@ main.addEventListener('input', e => {
   if (e.target.dataset.meal) { // count while you type
     const typed = Object.fromEntries([...main.querySelectorAll('[data-meal]')].map(i => [i.dataset.meal, i.value])); typed.now = e.target.dataset.meal;
     $('#kcal').innerHTML = kcalLine(state, date, typed); $(`[data-eaten="${e.target.dataset.meal}"]`).innerHTML = eatenLine(state, e.target.value, true);
+    e.target.form.classList.toggle('dirty', e.target.value.trim() !== a.meal(state, date, e.target.dataset.meal));
   }
   if (e.target.id === 'search') { query = e.target.value; $('#results').innerHTML = results(); }
 });
+// Saved by the button, by Enter, or just by moving on to something else.
+function saveMeal(el) {
+  const m = el.dataset.meal, id = `meal:${date}:${m}`, text = el.value.trim(); if (text === a.meal(state, date, m)) return;
+  const was = a.progress(state, 'food', date), back = quietly(() => put(text ? { id, type: 'meal', text } : { id, deleted: true }));
+  el.form.classList.remove('dirty'); el.form.classList.toggle('saved1', !!text); $(`[data-eaten="${m}"]`).innerHTML = eatenLine(state, text);
+  toast(`${a.MEALS[m]} ${text ? 'saved' : 'cleared'}`, back); celebrate('food', was);
+}
 main.addEventListener('change', async e => {
   const el = e.target;
   if (el.id === 'steps-in') { const v = digits(el.value); el.value = v ? v.toLocaleString() : ''; quietly(() => step('steps', v)); }
-  else if (el.dataset.meal) { const id = `meal:${date}:${el.dataset.meal}`, text = el.value.trim(); quietly(() => put(text ? { id, type: 'meal', text } : { id, deleted: true })); }
+  else if (el.dataset.meal) saveMeal(el);
   else if (el.id === 'fun-in') { const id = 'fun:' + date, text = el.value.trim(); quietly(() => put(text ? { id, type: 'fun', text, done: false, mood: '' } : { id, deleted: true })); }
   else if (el.dataset.area) put({ ...state['area:' + el.dataset.area], on: el.checked });
   else if (el.dataset.list) { const l = state[el.dataset.list], name = el.value.trim(); if (name && l && !l.deleted) put({ ...l, name }); else el.value = l?.name || ''; }
@@ -654,6 +662,7 @@ main.addEventListener('change', async e => {
 });
 main.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
+  if (f.dataset.mealform) { saveMeal($('input', f)); $('.sheet')?.focus({ preventScroll: true }); return; }
   if ('write' in f.dataset) {
     const text = $('#jot').value.trim(); if (!text) return $('#jot').focus();
     const was = a.progress(state, 'notes', date), made = Date.now(); setDraft(''); $('#jot').value = ''; $('#jot').blur();

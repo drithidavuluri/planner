@@ -94,3 +94,10 @@ test('a photo completes Enjoyment for its day and joins the scrapbook', () => {
   assert.equal(a.progress(s, 'enjoy', MON), 1); assert.equal(a.progress(s, 'enjoy', SAT), 0);
   assert.deepEqual(a.moments(s).map(m => m.id), ['fun:' + TUE, 'photo:a', 'photo:b']);
 });
+test('each area says what is left, and nothing once it is complete', () => {
+  const s = make({ id: `meal:${MON}:lunch`, type: 'meal', text: 'rice' }, { id: 'water:' + MON, type: 'water', value: 7 }, { id: 'jot:a', type: 'jot', text: 'Hi', date: MON, created: 1 });
+  assert.equal(a.left(s, 'food', MON), 'breakfast, dinner, 1 glass of water');
+  assert.equal(a.left(s, 'notes', MON), ''); assert.equal(a.left(s, 'notes', TUE), 'save one note');
+  assert.match(a.left(s, 'work', TUE), /^finish a task, or focus for \d+ minutes$/);
+  for (const k of a.KEYS) assert.equal(a.left(s, k, MON) === '', a.progress(s, k, MON) >= 1, k);
+});

@@ -77,7 +77,7 @@ const body = {
     const w = a.value(state, 'water', date), n = Math.min(20, Math.max(1, x.goal)), meals = Object.keys(a.MEALS).filter(m => m !== 'snacks' && a.meal(state, date, m)).length;
     const seen = [...new Set(c.all(state, 'meal').sort((p, q) => q.updatedAt - p.updatedAt).map(m => m.text).filter(Boolean))].slice(0, 30);
     const all = a.calories(state, date);
-    return [all ? `${thousands(all)} kcal` : meals === 3 ? `${w} of ${n} water` : `${meals} of 3 meals`, `<div class="kcal" id="kcal">${kcalLine(state, date)}</div>${Object.entries(a.MEALS).map(([m, l]) => `<div class="mealbox"><label class="meal"><span>${l}</span><input id="meal-${m}" data-meal="${m}" data-live list="mealsseen" maxlength="300" autocomplete="off" placeholder="${m === 'snacks' ? 'Anything in between' : m === 'breakfast' ? '2 eggs, toast, coffee' : 'What did you have?'}" value="${esc(a.meal(state, date, m))}"></label><div class="eaten" data-eaten="${m}">${eatenLine(state, a.meal(state, date, m))}</div></div>`).join('')}<datalist id="mealsseen">${seen.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+    return [all ? `${thousands(all)} kcal` : meals === 3 ? `${w} of ${n} water` : `${meals} of 3 meals`, `<div class="kcal" id="kcal">${kcalLine(state, date)}</div>${Object.entries(a.MEALS).map(([m, l]) => `<form class="mealbox ${a.meal(state, date, m) ? 'saved1' : ''}" data-mealform="${m}"><div class="meal"><label for="meal-${m}">${l}</label><input enterkeyhint="done" id="meal-${m}" data-meal="${m}" data-live list="mealsseen" maxlength="300" autocomplete="off" placeholder="${m === 'snacks' ? 'Anything in between' : m === 'breakfast' ? '2 eggs, toast, coffee' : 'What did you have?'}" value="${esc(a.meal(state, date, m))}"><span class="okay">${I.check}</span><button class="btn">Save</button></div><div class="eaten" data-eaten="${m}">${eatenLine(state, a.meal(state, date, m))}</div></form>`).join('')}<datalist id="mealsseen">${seen.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
       <p class="hint">Counted for you, using usual portions. Amounts help: 200g rice, 2 slices pizza. An outlined food is a guess: tap it to set the right number.</p>
       <p class="sublabel">Water</p><div class="glasses">${Array.from({ length: n }, (_, i) => `<button data-act="water" data-n="${i + 1}" data-k="g${i}" aria-pressed="${i < w}" aria-label="Water, glass ${i + 1}"><svg viewBox="0 0 24 28" aria-hidden="true"><path class="wet" d="M5.3 9h13.4L17.5 25h-11z"/><path d="M4 2h16l-2.5 23.5h-11z"/></svg></button>`).join('')}</div>`];
   },
@@ -126,11 +126,23 @@ export function tiles(state, date, ctx) {
 // How far along the year goal is.
 const yearLine = (state, k, year) => { const n = g.yearCount(state, k, year), of = g.yearTarget(state, k);
   return `<div class="year"><span><b>${year}</b> ${thousands(n)} of ${thousands(of)} ${g.YEAR[k][1]}</span><span class="track"><i data-p="${pct(Math.min(1, n / of))}" data-pk="y-${k}"></i></span></div>`; };
+// Everything saved on a day, one short line per area, for the Week page.
+export function dayLines(state, d) {
+  return a.areas(state).map(x => { const k = a.keyOf(x); let t = '';
+    if (k === 'gym') { const w = a.workout(state, d); t = w.exercises.length ? w.title : ''; }
+    else if (k === 'steps') { const n = a.value(state, 'steps', d); t = n ? `${thousands(n)} steps` : ''; }
+    else if (k === 'food') { const n = a.calories(state, d), w = a.value(state, 'water', d), ms = Object.keys(a.MEALS).filter(m => a.meal(state, d, m)).length; t = n ? `${thousands(n)} kcal` : ms ? plural(ms, 'meal') : w ? `${w} of ${x.goal} water` : ''; }
+    else if (k === 'work') { const n = a.focusMins(state, d); t = n ? `${hours(n)} focus` : ''; }
+    else if (k === 'notes') { const ns = a.notes(state).filter(n => n.date === d); t = ns.length > 1 ? plural(ns.length, 'note') : ns[0]?.text.slice(0, 80) || ''; }
+    else { const ms = a.moments(state).filter(m => m.date === d), said = ms.find(m => m.text); t = ms.length > 1 ? plural(ms.length, 'moment') : said ? said.text.slice(0, 80) : ms.length ? '1 photo' : ''; }
+    const lit = a.progress(state, k, d) >= 1;
+    return t ? `<a class="saved c${x.color} ${lit ? 'lit1' : ''}" href="#day/${d}/${k}" aria-label="${esc(x.name)}: ${esc(t)}${lit ? ', complete' : ''}">${AI[k]}<span>${esc(t)}</span></a>` : ''; }).join('');
+}
 export function sheet(state, date, k, ctx) {
   const x = a.area(state, k), [status, inner] = body[k](state, x, date, ctx);
   return `<div class="shade" data-act="closesheet"></div><section class="sheet k-${k} c${x.color}" data-p="${pct(a.progress(state, k, date))}" data-pk="s-${k}" id="a-${k}" role="dialog" aria-modal="true" aria-label="${esc(x.name)}" tabindex="-1">${PIC[k]}
     <header><button data-act="area" data-key="${k}" aria-label="Change ${esc(x.name)}">${I.settings}</button><button data-act="closesheet" aria-label="Close">${I.close}</button></header>
-    <div class="in" id="sheetin"><div class="title2"><h2>${esc(x.name)}</h2><span>${status}</span></div><span class="track"><i data-p="${pct(a.progress(state, k, date))}" data-pk="c-${k}"></i></span>${inner}${yearLine(state, k, date.slice(0, 4))}</div></section>`;
+    <div class="in" id="sheetin"><div class="title2"><h2>${esc(x.name)}</h2><span>${status}</span></div><span class="track"><i data-p="${pct(a.progress(state, k, date))}" data-pk="c-${k}"></i></span><p class="hint glow">${a.left(state, k, date) ? `To light it up: ${esc(a.left(state, k, date))}` : 'All lit up'}</p>${inner}${yearLine(state, k, date.slice(0, 4))}</div></section>`;
 }
 
 /* ---------- Progress ---------- */
